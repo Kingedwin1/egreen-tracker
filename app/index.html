@@ -1273,6 +1273,26 @@ function bankIn(s        )         {
   for (const [re, name] of BANK_ALIASES) if (re.test(s)) return name;
   return "";
 }
+// Which account a typed message says the money came from or went into:
+// "2500 lunch opay", "paid 5k with kuda", "50k from moniepoint", "3000 fuel cash".
+// A bank counts when it follows with/via/from/on/using/through/by/in, or ends the message.
+// Returns the bank and the message without it.
+const PAY_PREP = "(?:with|via|from|frm|on|using|through|by|in|into|to\\s+my)";
+const ACC_TAIL = "(?:\\s+(?:account|acct|app|wallet|bank))?";
+function typedBank(s        )                                 {
+  const text = String(s || "");
+  const cut = (m                  ) => (text.slice(0, m.index) + " " + text.slice((m.index ?? 0) + m[0].length)).replace(/\s+/g, " ").trim();
+  for (const [re, name] of BANK_ALIASES) {
+    const src = re.source;
+    let m = text.match(new RegExp(`\\b${PAY_PREP}\\s+(?:my\\s+)?(?:${src})${ACC_TAIL}\\b`, "i"));
+    // a bank name on its own at the end ("2500 lunch opay"); "access" is too common a word for that
+    if (!m && name !== "Access") m = text.match(new RegExp(`(?:^|\\s)(?:${src})${ACC_TAIL}\\s*[.!]?$`, "i"));
+    if (m) return { bank: name, rest: cut(m) };
+  }
+  const c = text.match(/\b(?:with|in|by|using)\s+cash\b|(?:^|\s)(?:cash|by hand)\s*[.!]?$/i);
+  if (c) return { bank: "Cash", rest: cut(c) };
+  return { bank: "", rest: text };
+}
 const SENDER_LABEL = /^(?:received\s+from|sender(?:'s)?(?:\s+(?:name|details|account(?:\s+name)?|info))?|from(?:\s+account)?|source(?:\s+account)?|debit(?:ed)?\s+account|originator(?:\s+name)?|paid\s+by|payer(?:\s+name)?|account\s+debited|transferred\s+by|sent\s+by)\b\s*[:\-|]?/i;
 const RECIP_LABEL = /^(?:recipient(?:'s)?(?:\s+(?:name|details|account(?:\s+name)?|info))?|beneficiary(?:\s+(?:name|details|account(?:\s+name)?|info))?|receiver(?:\s+(?:name|details))?|to(?:\s+account)?|destination(?:\s+account)?|credit(?:ed)?\s+(?:account|to)|paid\s+to|sent\s+to|transfer(?:red)?\s+to|payee(?:\s+name)?|account\s+credited)\b\s*[:\-|]?/i;
 const SENDER_BANK = /^(?:sender(?:'s)?\s+bank|from\s+bank|source\s+bank|originator\s+bank|debit\s+bank)\b\s*[:\-|]?/i;
@@ -1468,7 +1488,8 @@ const RELATIVE_DAY                     = [[/\byesterday\b/i, -1], [/\btoday\b/i,
 function shiftDay(today        , d        ) { const t = new Date(today + "T12:00:00Z"); t.setUTCDate(t.getUTCDate() + d); return t.toISOString().slice(0, 10); }
 const NAME_RE = "((?:(?:mr|mrs|ms|miss|dr|engr|chief|alhaji|madam|aunty|uncle|pastor|bro|sis|prof|barr?)\\.?\\s+)?[A-Za-z][\\w.&'-]*(?:\\s+(?!for\\b|to\\b|from\\b|on\\b|at\\b|as\\b|being\\b|via\\b|with\\b|today\\b|yesterday\\b|naira\\b)[A-Za-z][\\w.&'-]*){0,3})";
 function parseManual(text        , today        , opts            = {})                  {
-  const raw = text.replace(/\s+/g, " ").trim();
+  const raw0 = text.replace(/\s+/g, " ").trim();
+  const said = typedBank(raw0), raw = said.rest || raw0;
   const plus = /^\s*\+/.test(raw);
   const body = raw.replace(/^\s*[+-]\s*/, "");
   const amt = findTypedAmount(body);
@@ -1508,7 +1529,7 @@ function parseManual(text        , today        , opts            = {})         
   if (forPart && forPart.length > 2 && !forPart.toLowerCase().startsWith((who || "§").toLowerCase())) narration = forPart;
   return finish({
     date: date ? shiftDay(today, date[1]) : today, time: null, amount, fee: 0, currency: "NGN",
-    direction: income ? "credit" : "debit", counterparty: who.slice(0, 80), narration: narration.slice(0, 200), reference: "", bank: "", owner_name: "",
+    direction: income ? "credit" : "debit", counterparty: who.slice(0, 80), narration: narration.slice(0, 200), reference: "", bank: said.bank, owner_name: "",
   }, opts);
 }
 
@@ -1828,7 +1849,8 @@ let sb = null, demo = false, profile = null, session = null, rows = [], budgets 
 let ledger = "all", tab = "home", txMode = "record", catMode = "pct", selDay = null, showIncome = true;
 const now = new Date();
 let ym = now.getFullYear() + "-" + String(now.getMonth() + 1).padStart(2, "0");
-try { const s = JSON.parse(localStorage.getItem("egom_ui") || "{}"); if (s.ledger) ledger = s.ledger; if (s.tab) tab = s.tab; } catch {}
+// Opening the app always starts on Home; only the Personal/Business choice is remembered
+try { const s = JSON.parse(localStorage.getItem("egom_ui") || "{}"); if (s.ledger) ledger = s.ledger; } catch {}
 const saveUi = () => { try { localStorage.setItem("egom_ui", JSON.stringify({ ledger, tab })); } catch {} };
 
 /* ============ helpers ============ */
@@ -1921,7 +1943,7 @@ async function refreshIfChanged() {
 }
 
 /* App updates: when a new version is on egom.ng, switch to it the next time you come back to the app */
-const BUILD = "90f4d6937454";
+const BUILD = "1cb7b3f2a952";
 let updateWaiting = false;
 async function checkForUpdate() {
   if (demo || BUILD.startsWith("__") || !location.pathname.startsWith("/app")) return;
@@ -2003,7 +2025,7 @@ function render() {
 }
 
 /* ============ Egom Business (business.js): invoices, quotes, customers, reports ============ */
-const BIZ_VERSION = "17";   // raise with every business.js update so phones fetch the new copy
+const BIZ_VERSION = "18";   // raise with every business.js update so phones fetch the new copy
 let bizLoading = null;
 function loadBusiness() {
   if (window.EgomBusiness) return Promise.resolve(window.EgomBusiness);
@@ -2156,11 +2178,11 @@ function renderHome() {
       <div class="gsplit" role="img" aria-label="Split of the other spending">${restCats.map((c) => `<i style="flex:${totals.get(c)};background:${colorOf(c)[1]}"></i>`).join("")}</div>
       ${restCats.map((c) => `<button class="grow" data-cat="${esc(c)}"><i style="background:${colorOf(c)[1]}"></i><span>${esc(c)}</span><b>${money(totals.get(c))}</b></button>`).join("")}
     </section>` : "";
-  const payers = new Map(); inc.forEach((r) => payers.set(r.counterparty || "Unknown", (payers.get(r.counterparty || "Unknown") || 0) + Number(r.amount)));
-  const payRows = [...payers.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8);
+  const payers = new Map(); inc.forEach((r) => { const k = payerOf(r); const p = payers.get(k) || { v: 0, ids: [] }; p.v += Number(r.amount); p.ids.push(r.id); payers.set(k, p); });
+  const payRows = [...payers.entries()].sort((a, b) => b[1].v - a[1].v).slice(0, 8);
   const money_in = `<section class="gcard">
       <div class="gch"><h3>Money in</h3><button class="minibtn" id="incAdd">+ Add</button></div>
-      ${payRows.length ? payRows.map(([p, v]) => `<div class="grow"><span class="gchip sm in">${icon("in")}</span><span>${esc(p)}</span><b class="inc">+${money(v)}</b></div>`).join("")
+      ${payRows.length ? payRows.map(([p, x], i) => `<button class="grow" type="button" data-payer="${i}"><span class="gchip sm in">${icon("in")}</span><span>${esc(p)}${x.ids.length > 1 ? ` <small class="gs">· ${x.ids.length}</small>` : ""}</span><b class="inc">+${money(x.v)}</b></button>`).join("")
         : `<p class="gempty">No money in recorded for this month yet.</p>`}
     </section>`;
   $("view").innerHTML = `${installCard()}${hero}
@@ -2170,6 +2192,11 @@ function renderHome() {
     <div class="gpair">${rest}${money_in}</div>`;
   $("view").querySelectorAll("[data-cat]").forEach((b) => b.onclick = () => { tab = "budget"; catSel = b.dataset.cat; saveUi(); render(); scrollTo(0, 0); });
   if ($("incAdd")) $("incAdd").onclick = () => openIncome();
+  $("view").querySelectorAll("[data-payer]").forEach((b) => b.onclick = () => {
+    const [name, x] = payRows[Number(b.dataset.payer)];
+    if (x.ids.length === 1) return openTx(x.ids[0]);
+    openPayer(name, x.ids);
+  });
   wireInstallCard();
   $("wAdd").onclick = () => openWidgetPicker(tileCats);
   $("wEdit").onclick = () => openWidgetEditor(tileCats);
@@ -2777,6 +2804,13 @@ function openAutoSave(from) {
     const list = savedAccounts().map((a) => { if (bankKey(a.name) === bankKey(cur.name)) { const f = freeze(a); delete f.auto; return f; } return bankKey(a.name) === from ? freeze(a) : a; });
     close(); await saveAccounts(list); render(); toast("Auto-save stopped");
   };
+}
+// Who paid: the name read from the receipt, else the note you added ("Mr Jude"), else Unknown
+const payerOf = (r) => (r.counterparty || "").trim() || (r.note || "").split(";")[0].trim().slice(0, 40) || "Unknown";
+function openPayer(name, ids) {
+  const list = ids.map((id) => rows.find((r) => r.id === id)).filter(Boolean).sort((a, b) => (b.tx_date || "").localeCompare(a.tx_date || ""));
+  const close = sheet("py", "Money in · " + esc(name), list.map((r) => `<button class="grow" type="button" data-pid="${esc(r.id)}"><span>${esc(prettyDay(r.tx_date))}<small class="gs" style="display:block">${esc(r.bank ? "Into " + r.bank : r.category || "")}</small></span><b class="inc">+${money(Number(r.amount))}</b></button>`).join(""));
+  document.querySelectorAll("[data-pid]").forEach((b) => b.onclick = () => { close(); openTx(b.dataset.pid); });
 }
 const prettyDay = (d) => { if (!d) return ""; const x = new Date(d + "T12:00:00"); return x.toLocaleDateString("en-GB", { day: "numeric", month: "short" }); };
 

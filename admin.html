@@ -227,7 +227,7 @@ function show(o, list, M) {
   if (M && M.all) {
     const A = M.all, tot = Number(A.in) + Number(A.out);
     $("moneyHero").innerHTML = `<div><p>Money tracked on Egom, all time</p><span class="big">${naira(tot)}</span>
-        <small>${n(A.records)} records from ${n(A.people)} ${A.people === 1 ? "person" : "people"}${A.since ? ` since ${new Date(A.since).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}` : ""}${M.added_7d ? ` · <em style="font-style:normal;color:var(--good);font-weight:600">+${naira(M.added_7d)}</em> added this week` : ""}</small></div>
+        ${M.added_7d ? `<small><em style="font-style:normal;color:var(--good);font-weight:600">+${naira(M.added_7d)}</em> added this week</small>` : ""}</div>
       <div class="split"><span class="in"><p>Money in</p><b>${naira(A.in)}</b></span><span><p>Money out</p><b>${naira(A.out)}</b></span></div>`;
     $("moneyHero").classList.remove("hidden");
   }
