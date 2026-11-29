@@ -1892,6 +1892,14 @@ async function load() {
   if (!b.error) { budgets = {}; (b.data || []).forEach((x) => { budgets[x.space + "|" + x.category] = Number(x.monthly_limit) || 0; }); }
   render();
   saveSnap();
+  warmBusiness();
+}
+// Get the Business side ready in the background once the app is open, so switching to it is instant
+let bizWarmed = false;
+function warmBusiness() {
+  if (bizWarmed || demo || !hasBiz() || ledger === "business") return;
+  bizWarmed = true;
+  setTimeout(() => { shareEgom(); loadBusiness().then((B) => B.ensureLoaded && B.ensureLoaded()).catch(() => { bizWarmed = false; }); }, 1500);
 }
 // The two reads the app needs, started as early as possible
 let prefetch = null;
@@ -1943,7 +1951,7 @@ async function refreshIfChanged() {
 }
 
 /* App updates: when a new version is on egom.ng, switch to it the next time you come back to the app */
-const BUILD = "559f86d2cb00";
+const BUILD = "136a57f27b91";
 let updateWaiting = false;
 async function checkForUpdate() {
   if (demo || BUILD.startsWith("__") || !location.pathname.startsWith("/app")) return;
@@ -2025,7 +2033,7 @@ function render() {
 }
 
 /* ============ Egom Business (business.js): invoices, quotes, customers, reports ============ */
-const BIZ_VERSION = "19";   // raise with every business.js update so phones fetch the new copy
+const BIZ_VERSION = "20";   // raise with every business.js update so phones fetch the new copy
 let bizLoading = null;
 function loadBusiness() {
   if (window.EgomBusiness) return Promise.resolve(window.EgomBusiness);

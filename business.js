@@ -81,6 +81,9 @@
   async function loadAll() {
     if (!S.bizId) S.bizId = await rpc("biz_ensure_business", { p_name: null });
     const b = S.bizId;
+    // the month's report is fetched at the same time as everything else, not after
+    S.report = null; S.reportKey = "";
+    const reportP = loadReport();
     const [biz, customers, items, invoices, quotes, payments, allocations, vendors, purchases, vpays] = await Promise.all([
       rows(sb().from("businesses").select("*").eq("id", b)),
       rows(sb().from("biz_customers").select("*").eq("business_id", b).order("name")),
@@ -94,8 +97,7 @@
       rows(sb().from("biz_vendor_payments").select("*").eq("business_id", b).order("date", { ascending: false }).limit(5000)),
     ]);
     Object.assign(S, { biz: biz[0], customers, items, invoices, quotes, payments, allocations, vendors, purchases, vpays });
-    S.report = null; S.reportKey = "";
-    await loadReport();
+    await reportP;
     S.ready = true;
   }
   function periodRange() {
