@@ -916,6 +916,7 @@
       ["items", P.tag, "Items", `${S.items.length} item${S.items.length === 1 ? "" : "s"} and prices you sell`],
       ["reports", P.chart, "Reports", "Profit, who owes you, where the money went"],
       ["settings", P.gear, "Business details", "Name, logo, bank details, invoice numbers"],
+      ["me", P.user, "Your account", "Profile, WhatsApp, sign-in, alerts and your data"],
     ];
     return `<div class="bz-row bz-head"><h2>More</h2></div>
       <section class="gcard bz-card bz-docs">${rows.map(([k, d, t, sm]) => `<button class="bz-doc" type="button" data-more="${k}">
@@ -926,6 +927,7 @@
     document.querySelectorAll("[data-more]").forEach((b) => b.onclick = () => {
       const k = b.dataset.more;
       if (k === "settings") return openSettings();
+      if (k === "me") return document.getElementById("meTab").click();
       S.tab = k; saveUi(); draw(); window.scrollTo(0, 0);
     });
   }

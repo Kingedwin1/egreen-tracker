@@ -932,6 +932,55 @@ html,body{background:var(--bg)}
 .autobox>svg{flex:0 0 auto;width:20px;height:20px}
 .autobox span{flex:1;min-width:0}.autobox b{display:block;font-size:14px}.autobox small{color:var(--ink-2);font-size:12.5px}
 .txd-add{color:var(--accent);font-weight:700}
+
+/* ===== Nov 29: switch in the top bar, month inside the cards, Me in the bottom bar, + floating above it ===== */
+.top .topr{display:none}
+.top{gap:10px}
+.top .lseg{margin-left:auto;min-width:0;flex:0 1 auto}
+.top .lseg.hidden{display:none}
+.top .lseg button{max-width:150px;height:34px}
+.ledrow{display:none}
+/* month picker inside the big dark card */
+.hm{display:inline-flex;align-items:center;height:32px;border-radius:999px;padding:0 2px}
+.hm b{font-size:13px;font-weight:600;min-width:78px;text-align:center;font-family:var(--sans)}
+.hm button{border:0;background:none;color:inherit;width:30px;height:30px;display:grid;place-items:center;border-radius:999px;cursor:pointer}
+.hm .ico{width:16px;height:16px}
+.hm.in-hero{background:rgba(255,255,255,.10);color:#fff;margin:0 0 12px}
+.hm.in-hero button:hover{background:rgba(255,255,255,.14)}
+.g-hero .hm.in-hero{position:static;align-self:flex-start}
+/* slim month row on Activity, Categories, Expenses, Invoices, Quotes */
+.hmrow{display:flex;margin:0 0 12px}
+.hmrow .hm{background:var(--glass);box-shadow:var(--glass-edge);-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px);color:var(--ink)}
+/* "Me" in the bottom bar (phones only; the laptop sidebar already has your account) */
+.metab{display:none}
+@media (max-width:1023px){
+  .tabbar{left:max(14px,calc(50% - 266px));right:max(14px,calc(50% - 266px));grid-template-columns:repeat(5,minmax(0,1fr))}
+  body.bz-on .tabbar{grid-template-columns:repeat(6,minmax(0,1fr));padding:0 4px}
+  body.bz-on .tabbar button{font-size:10px}
+  .tabbar .metab{display:flex;order:99;flex-direction:column;align-items:center;justify-content:center;gap:3px;color:#9AA0A6;font-size:11px;font-weight:500;background:none;border:0;padding:0;cursor:pointer;font-family:inherit}
+  body.bz-on .tabbar .metab{font-size:10px}
+  .metab-av{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;background:#2A2D31;color:#E6E8EA;font-size:9.5px;font-weight:700;letter-spacing:.02em;box-shadow:inset 0 0 0 1px rgba(255,255,255,.18)}
+  .fab{bottom:calc(env(safe-area-inset-bottom) + 18px + 64px + 12px);width:58px;height:58px;box-shadow:0 10px 24px rgba(0,0,0,.28)}
+  #view{padding-bottom:170px}
+}
+.top #brandSlot{flex:0 0 auto;white-space:nowrap}
+.top #brandSlot *{white-space:nowrap}
+@media (max-width:400px){.top .lseg button{padding:0 11px;max-width:130px}.top .lseg{gap:2px;padding:3px}}
+@media (max-width:360px){.top .lseg button .ico{display:none}}
+@media (min-width:1024px){.top .lseg{pointer-events:auto}}
+@media (min-width:1024px){.tabbar .metab{display:none!important}}
+/* month on the right */
+.hmwrap{display:flex;justify-content:flex-end}
+.hmrow{justify-content:flex-end}
+/* Business keeps five tabs; "Your account" lives in More */
+@media (max-width:1023px){
+  body.bz-on .tabbar{grid-template-columns:repeat(5,minmax(0,1fr))}
+  body.bz-on .tabbar .metab{display:none}
+  body.bz-on .tabbar button{font-size:10.5px}
+}
+.hmwrap{justify-content:space-between;align-items:center;gap:10px;margin:0 0 10px}
+.hmwrap .gl{margin:0!important}
+.hmwrap .hm.in-hero{margin:0}
 </style>
 </head>
 <body><div id="blobs" aria-hidden="true"><i class="b1"></i><i class="b2"></i><i class="b3"></i><i class="b4"></i><i class="b5"></i></div>
@@ -945,12 +994,13 @@ html,body{background:var(--bg)}
 <div id="app" class="app hidden">
   <div class="top">
     <div id="brandSlot"></div>
+    <div class="lseg hidden" id="ledgerSeg" role="group" aria-label="Personal or Business"></div>
     <div class="topr">
       <div class="mpill"><button id="prevM" aria-label="Previous month"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg></button><b id="monthLbl"></b><button id="nextM" aria-label="Next month"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button></div>
       <button class="round avatar" id="meBtn" title="Your account" aria-label="Your account">·</button>
     </div>
   </div>
-  <div class="ledrow hidden" id="ledRow"><div class="lseg" id="ledgerSeg" role="group" aria-label="Ledger"></div></div>
+  <div class="ledrow hidden" id="ledRow"></div>
   <div id="banner" class="banner hidden"></div>
   <main id="view"></main>
   <div id="waNudge" class="hidden"></div>
@@ -962,6 +1012,7 @@ html,body{background:var(--bg)}
   <button data-t="accounts"><svg class="ico g" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2z M2 10h20"/></svg>Accounts</button>
   <button data-t="tx"><svg class="ico g" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h13 M8 12h13 M8 18h13 M3 6h.01 M3 12h.01 M3 18h.01"/></svg>Activity</button>
   <button data-t="budget"><svg class="ico g" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2"/></svg>Categories</button>
+  <button class="metab" id="meTab" type="button" aria-label="Your account and settings"><span class="metab-av" id="meTabAv">·</span>Me</button>
   <button class="sideme" id="sideMe" type="button" aria-label="Your account and settings"><span class="sideme-av" id="sideMeAv">·</span><span class="sideme-t"><b id="sideMeName">Your account</b><small id="sideMeSub">Account and settings</small></span><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
 </nav>
 <button class="fab hidden" id="addBtn" aria-label="Add a transaction"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span class="fabl">Add</span></button>
@@ -1791,7 +1842,7 @@ const IC = {
   briefcase: '<rect x="3" y="7" width="18" height="13" rx="2.5"/><path d="M9 7V5h6v2M3 12.5h18"/>',
   chat: '<path d="M4 5h16v11H9l-5 4z"/>', check: '<circle cx="12" cy="12" r="9"/><path d="m8 12.5 3 3 5-6"/>',
   chart: '<path d="M5 20V11M12 20V4M19 20v-7"/>', bank: '<path d="M3 10 12 4l9 6M5 10v8M10 10v8M14 10v8M19 10v8M3 20h18"/>',
-  close: '<path d="M6 6l12 12M18 6 6 18"/>', plus: '<path d="M12 5v14M5 12h14"/>', back: '<path d="m15 6-6 6 6 6"/>', grid: '<rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2"/>', cash: '<rect x="2.5" y="6" width="19" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 9.5v5M18 9.5v5"/>', swap: '<path d="M4 8h14l-3.5-3.5M20 16H6l3.5 3.5"/>', up: '<path d="m6 14 6-6 6 6"/>', cart: '<circle cx="9" cy="20" r="1.4"/><circle cx="17" cy="20" r="1.4"/><path d="M3 4h2.5l2.3 11h10.7L21 7.5H6.4"/>',
+  close: '<path d="M6 6l12 12M18 6 6 18"/>', plus: '<path d="M12 5v14M5 12h14"/>', back: '<path d="m15 6-6 6 6 6"/>', chevL: '<path d="m15 6-6 6 6 6"/>', chevR: '<path d="m9 6 6 6-6 6"/>', grid: '<rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2"/>', cash: '<rect x="2.5" y="6" width="19" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 9.5v5M18 9.5v5"/>', swap: '<path d="M4 8h14l-3.5-3.5M20 16H6l3.5 3.5"/>', up: '<path d="m6 14 6-6 6 6"/>', cart: '<circle cx="9" cy="20" r="1.4"/><circle cx="17" cy="20" r="1.4"/><path d="M3 4h2.5l2.3 11h10.7L21 7.5H6.4"/>',
   food: '<path d="M7 3v8M5 3v5a2 2 0 0 0 4 0V3M7 11v10M16.5 3C14 5 14 10 16.5 12v9"/>',
   car: '<path d="M5 11l2-5h10l2 5"/><rect x="3" y="11" width="18" height="6" rx="2"/><path d="M6.5 17v2M17.5 17v2"/>',
   signal: '<path d="M5 19v-2M10 19v-6M15 19V9M20 19V5"/>', bolt: '<path d="M13 3 5 13.5h6L10 21l8-10.5h-6z"/>',
@@ -1953,7 +2004,7 @@ async function refreshIfChanged() {
 }
 
 /* App updates: when a new version is on egom.ng, switch to it the next time you come back to the app */
-const BUILD = "4bb390dfcf74";
+const BUILD = "056598ebfb89";
 let updateWaiting = false;
 async function checkForUpdate() {
   if (demo || BUILD.startsWith("__") || !location.pathname.startsWith("/app")) return;
@@ -2014,7 +2065,7 @@ function render() {
   if (!$("brandSlot").innerHTML) $("brandSlot").innerHTML = logoHTML(24);
   if (!$("sideBrand").innerHTML) $("sideBrand").innerHTML = logoHTML(26);
   $("view").dataset.tab = tab;
-  $("ledRow").classList.toggle("hidden", !hasBiz());
+  $("ledgerSeg").classList.toggle("hidden", !hasBiz());
   if (hasBiz()) {
     $("ledgerSeg").innerHTML = Object.entries(LEDGERS()).map(([k, v]) => `<button type="button" data-l="${k}" class="${k === ledger ? "on" : ""}">${k === "business" ? icon("briefcase") : icon("person")}<span>${esc(k === "business" ? shortBiz(v) : v)}</span></button>`).join("");
     $("ledgerSeg").querySelectorAll("button").forEach((b) => b.onclick = () => { if (ledger === b.dataset.l) return; ledger = b.dataset.l; catFilter = null; selDay = null; catSel = null;
@@ -2038,7 +2089,7 @@ function render() {
 }
 
 /* ============ Egom Business (business.js): invoices, quotes, customers, reports ============ */
-const BIZ_VERSION = "21";   // raise with every business.js update so phones fetch the new copy
+const BIZ_VERSION = "22";   // raise with every business.js update so phones fetch the new copy
 let bizLoading = null;
 function loadBusiness() {
   if (window.EgomBusiness) return Promise.resolve(window.EgomBusiness);
@@ -2681,18 +2732,52 @@ const effect = (r, name) => {
 let _autoKey = null, _autoList = [];
 function autoRules() {
   const list = savedAccounts();
-  if (list !== _autoKey) { _autoKey = list; _autoList = list.filter((a) => a.auto && a.auto.from && Number(a.auto.pct) > 0); }
+  if (list !== _autoKey) { _autoKey = list; _autoList = list.filter((a) => a.auto && a.auto.from && (isFixed(a) ? Number(a.auto.amount) > 0 : Number(a.auto.pct) > 0)); }
   return _autoList;
 }
+// Two kinds of rule: a share of every payment ("pct", like Spend & Save) or a fixed amount on a schedule
+// ("fixed": e.g. ₦20,000 every week, starting on a date). auto: { from, kind, pct | amount, every, start, since }
+const isFixed = (a) => a.auto && a.auto.kind === "fixed";
+const EVERY = { day: "day", week: "week", month: "month" };
+const ruleText = (a) => isFixed(a) ? `Saves ${money(Number(a.auto.amount))} every ${EVERY[a.auto.every] || "week"} from ${a.auto.from}` : `Saves ${a.auto.pct}% of every ${a.auto.from} payment`;
+// The fixed saves that have happened by now: one per day/week/month from the start date
+function fixedEvents(a) {
+  if (!isFixed(a) || !a.auto.start) return [];
+  const out = [], amt = Number(a.auto.amount) || 0, now = new Date().toISOString(), since = a.auto.since || "";
+  const [y, m, d] = a.auto.start.split("-").map(Number);
+  for (let i = 0; i < 4000; i++) {
+    // monthly on the same day, or the month's last day when it is shorter (31st → 30th, 28th…)
+    const dt = a.auto.every === "day" ? new Date(Date.UTC(y, m - 1, d + i))
+      : a.auto.every === "month" ? new Date(Date.UTC(y, m - 1 + i, Math.min(d, new Date(Date.UTC(y, m + i, 0)).getUTCDate())))
+      : new Date(Date.UTC(y, m - 1, d + 7 * i));
+    const when = dt.toISOString();
+    if (when > now) break;
+    if (when > since) out.push({ date: when.slice(0, 10), when, amt });
+  }
+  return out;
+}
+// How fixed saves change an account's balance after a moment (its as_of), and within a month
+function fixedEffect(name, after = "", ymOnly = null) {
+  let v = 0;
+  for (const a of autoRules()) {
+    if (!isFixed(a)) continue;
+    const sign = name === a.auto.from ? -1 : name === bankKey(a.name) ? 1 : 0;
+    if (!sign) continue;
+    for (const e of fixedEvents(a)) if (e.when > after && (!ymOnly || e.date.startsWith(ymOnly))) v += sign * e.amt;
+  }
+  return v;
+}
 function autoPart(r, a) {
+  if (isFixed(a)) return 0;
   if (r.kind !== "expense" || !r.bank || bankKey(r.bank) !== a.auto.from) return 0;
   const when = r.created_at || ((r.tx_date || "") + "T23:59:59");
   if (when <= (a.auto.since || "")) return 0;
   return Math.round(spend(r) * Number(a.auto.pct)) / 100;
 }
-const autoInto = (name) => autoRules().find((a) => a.auto.from === name);       // the savings account this one feeds
+const autoInto = (name) => autoRules().find((a) => a.auto.from === name);       // the (first) savings account this one feeds
+const autoIntoAll = (name) => autoRules().filter((a) => a.auto.from === name);  // every savings rule this account feeds
 const autoOf = (name) => autoRules().find((a) => bankKey(a.name) === name);     // the rule on a savings account
-function savedSoFar(a) { return rows.filter(inLedger).reduce((t, r) => t + autoPart(r, a), 0); }
+function savedSoFar(a) { return isFixed(a) ? fixedEvents(a).reduce((t, e) => t + e.amt, 0) : rows.filter(inLedger).reduce((t, r) => t + autoPart(r, a), 0); }
 function accountBalance(name) {
   const a = savedAccounts().find((x) => bankKey(x.name) === name);
   if (!a) return null;
@@ -2700,7 +2785,7 @@ function accountBalance(name) {
   return rows.filter(inLedger).reduce((t, r) => {
     const when = r.created_at || ((r.tx_date || "") + "T23:59:59");
     return when > since ? t + effect(r, name) : t;
-  }, Number(a.balance) || 0);
+  }, Number(a.balance) || 0) + fixedEffect(name, since);
 }
 const accColor = (name) => { const i = accountNames().indexOf(name); return ACC_HUES[(i < 0 ? 0 : i) % ACC_HUES.length]; };
 const mono = (n) => esc(n.replace(/[^A-Za-z]/g, "").slice(0, 2).toUpperCase() || "₦");
@@ -2710,7 +2795,7 @@ function renderAccounts() {
   const known = names.map((n) => [n, accountBalance(n)]).filter(([, v]) => v !== null);
   const total = known.reduce((t, [, v]) => t + v, 0);
   const petty = names.find((n) => /petty/i.test(n));
-  const monthIO = (n) => cur.reduce((o, r) => { const e = effect(r, n); if (e > 0) o.inn += e; else o.out -= e; return o; }, { inn: 0, out: 0 });
+  const monthIO = (n) => { const o = cur.reduce((o, r) => { const e = effect(r, n); if (e > 0) o.inn += e; else o.out -= e; return o; }, { inn: 0, out: 0 }); const f = fixedEffect(n, "", ym); if (f > 0) o.inn += f; else o.out -= f; return o; };
   $("view").innerHTML = `
     <section class="g-hero">
       <p class="gl">${known.length ? "Total balance" : "Your accounts"}</p>
@@ -2724,7 +2809,7 @@ function renderAccounts() {
     ${names.length ? `<div class="acclist">${names.map((n) => { const v = accountBalance(n), io = monthIO(n); return `
       <button class="accrow" data-acc="${esc(n)}">
         <span class="accmono" style="background:${accColor(n)}">${mono(n)}</span>
-        <span class="accmid"><b>${esc(n)}</b><small>${autoOf(n) ? `Saves ${esc(String(autoOf(n).auto.pct))}% of every ${esc(autoOf(n).auto.from)} payment${io.inn ? ` · <span class="inc">+${money(io.inn)}</span> this month` : ""}` : `${io.inn ? `<span class="inc">+${money(io.inn)}</span> · ` : ""}${io.out ? `−${money(io.out)} ` : ""}${io.inn || io.out ? "this month" : "No activity this month"}`}</small></span>
+        <span class="accmid"><b>${esc(n)}</b><small>${autoOf(n) ? `${esc(ruleText(autoOf(n)))}${io.inn ? ` · <span class="inc">+${money(io.inn)}</span> this month` : ""}` : `${io.inn ? `<span class="inc">+${money(io.inn)}</span> · ` : ""}${io.out ? `−${money(io.out)} ` : ""}${io.inn || io.out ? "this month" : "No activity this month"}`}</small></span>
         <span class="accbal">${v === null ? `<em>Set balance</em>` : (v < 0 ? "−" : "") + money(Math.abs(v))}</span></button>`; }).join("")}</div>`
       : `<div class="gcard"><p class="gempty">No accounts yet. Add your bank or wallet, or forward a receipt and Egom will pick it up.</p></div>`}
     <p class="fine" style="text-align:center;margin:4px 0 0">Balances follow your receipts. Moved money between your own accounts or took out cash? <button type="button" class="linkbtn inl" id="accMove">Note it here</button> so the balances stay right.</p>`;
@@ -2759,47 +2844,81 @@ function openAccountForm(name = "", preset = "") {
   if ($("afRemove")) $("afRemove").onclick = async () => { close(); await saveAccounts(savedAccounts().filter((x) => bankKey(x.name) !== name)); render(); };
 }
 function openAccount(name) {
-  const v = accountBalance(name), pot = autoOf(name), feeds = autoInto(name);
+  const v = accountBalance(name), pot = autoOf(name), feedsAll = autoIntoAll(name), feeds = feedsAll.find((a) => !isFixed(a));
   const recent = rows.filter((r) => inLedger(r) && effect(r, name) !== 0).sort((a, b) => (b.tx_date || "").localeCompare(a.tx_date || "")).slice(0, 6);
+  const fixedSaves = autoRules().filter((a) => isFixed(a) && (a.auto.from === name || bankKey(a.name) === name))
+    .flatMap((a) => fixedEvents(a).map((e) => ({ ...e, a }))).sort((x, y) => y.date.localeCompare(x.date)).slice(0, 4);
   const close = sheet("ac", esc(name), `
     <div class="accsheet"><span class="accmono big" style="background:${accColor(name)}">${mono(name)}</span>
       <div><p class="gs" style="margin:0">Balance</p><p class="gamt">${v === null ? "Not set" : (v < 0 ? "−" : "") + money(Math.abs(v))}</p></div>
       <button class="btn" id="acBal" style="margin-left:auto">${v === null ? "Set balance" : "Update"}</button></div>
     <button class="btn" id="acMove" style="width:100%;margin:12px 0 4px">Note a move to another account</button>
-    ${pot ? `<div class="autobox">${icon("swap")}<span><b>Auto-save: ${esc(String(pot.auto.pct))}% of every ${esc(pot.auto.from)} payment</b><small>${money(savedSoFar(pot))} saved since ${esc(prettyDay(pot.auto.since.slice(0, 10)))}. Egom adds it as you spend.</small></span><button class="linkbtn" id="acAuto" type="button">Change</button></div>`
-      : feeds ? `<div class="autobox">${icon("swap")}<span><b>${esc(String(feeds.auto.pct))}% of each payment goes to ${esc(feeds.name)}</b><small>Egom moves it for you as you spend.</small></span><button class="linkbtn" id="acAuto" type="button">Change</button></div>`
-      : !/^cash$|petty/i.test(name) ? `<button class="btn ghost" id="acAuto" style="width:100%;margin:0 0 4px">Set up auto-save (like Spend &amp; Save)</button>` : ""}
+    ${pot ? `<div class="autobox">${icon("swap")}<span><b>${esc(ruleText(pot))}</b><small>${money(savedSoFar(pot))} saved since ${esc(prettyDay(pot.auto.since.slice(0, 10)))}. ${isFixed(pot) ? "Egom adds it on each save day." : "Egom adds it as you spend."}</small></span><button class="linkbtn" data-auto="${esc(pot.name)}" type="button">Change</button></div>`
+      : !/^cash$|petty/i.test(name) ? `${feedsAll.map((a) => `<div class="autobox">${icon("swap")}<span><b>${isFixed(a) ? `${money(Number(a.auto.amount))} every ${EVERY[a.auto.every] || "week"} goes to ${esc(a.name)}` : `${esc(String(a.auto.pct))}% of each payment goes to ${esc(a.name)}`}</b><small>Egom moves it for you${isFixed(a) ? " on each save day" : " as you spend"}.</small></span><button class="linkbtn" data-auto="${esc(a.name)}" type="button">Change</button></div>`).join("")}
+        <button class="btn ghost" id="acAuto" style="width:100%;margin:0 0 4px">${feedsAll.length ? "Add another auto-save" : "Set up auto-save"}</button>` : ""}
+    ${fixedSaves.length ? `<label>Save days</label>${fixedSaves.map((e) => `<div class="grow"><span>${esc(EVERY[e.a.auto.every] === "day" ? "Daily" : e.a.auto.every === "month" ? "Monthly" : "Weekly")} save<small class="gs" style="display:block">${esc(prettyDay(e.date))} · ${esc(e.a.auto.from)} → ${esc(e.a.name)}</small></span><b class="${e.a.auto.from === name ? "" : "inc"}">${e.a.auto.from === name ? "−" : "+"}${money(e.amt)}</b></div>`).join("")}` : ""}
     <label>Recent</label>
     ${recent.length ? recent.map((r) => { const e = effect(r, name), save = (pot && autoPart(r, pot)) || (feeds && autoPart(r, feeds)) || 0;
-      const what = pot && r.kind === "expense" ? `${pot.auto.pct}% of ${r.counterparty || r.category || "a payment"}` : r.kind === "transfer" ? (bankKey(r.bank) === name ? `To ${r.to_bank || "another account"}` : `From ${r.bank}`) : r.counterparty || r.category || "";
+      const what = pot && !isFixed(pot) && r.kind === "expense" ? `${pot.auto.pct}% of ${r.counterparty || r.category || "a payment"}` : r.kind === "transfer" ? (bankKey(r.bank) === name ? `To ${r.to_bank || "another account"}` : `From ${r.bank}`) : r.counterparty || r.category || "";
       return `<div class="grow"><span>${esc(what)}<small class="gs" style="display:block">${esc(prettyDay(r.tx_date))}${r.kind === "expense" && !pot ? " · " + esc(r.category || "") : ""}${feeds && save ? ` · ${money(save)} to savings` : ""}</small></span><b class="${e > 0 ? "inc" : ""}">${e > 0 ? "+" : "−"}${money(Math.abs(e))}</b></div>`; }).join("") : `<p class="gempty">Nothing recorded for this account yet.</p>`}`);
   $("acBal").onclick = () => { close(); openAccountForm(name); };
   $("acMove").onclick = () => { close(); openMove("transfer", name); };
-  if ($("acAuto")) $("acAuto").onclick = () => { close(); openAutoSave(pot ? pot.auto.from : name); };
+  if ($("acAuto")) $("acAuto").onclick = () => { close(); openAutoSave(name, null); };
+  document.querySelectorAll("[data-auto]").forEach((b) => b.onclick = () => { const a = autoRules().find((x) => x.name === b.dataset.auto); close(); openAutoSave(a.auto.from, a); });
 }
-function openAutoSave(from) {
-  const cur = autoInto(from);
+function openAutoSave(from, cur) {
+  const tomorrow = new Date(Date.now() + 864e5).toISOString().slice(0, 10);
+  let kind = cur ? (isFixed(cur) ? "fixed" : "pct") : "pct";
   const close = sheet("as", "Auto-save from " + esc(from), `
-    <p class="fine" style="margin-top:0">Does ${esc(from)} move part of every payment into savings by itself, like Spend &amp; Save? Tell Egom the rule and it will move the same amount here, so both balances stay right. It never counts as spending.</p>
-    <label for="asPct">Share of each payment</label>
-    <div class="budwrap"><input id="asPct" inputmode="decimal" placeholder="e.g. 5" value="${cur ? esc(String(cur.auto.pct)) : ""}"><span>%</span></div>
+    <p class="fine" style="margin-top:0">Does ${esc(from)} save for you by itself? Tell Egom the rule and it moves the same money here, so both balances stay right. It never counts as spending.</p>
+    <div class="toggle wide" role="group" aria-label="Kind of saving">
+      <button type="button" id="asK1" class="${kind === "pct" ? "on" : ""}">% of each payment</button>
+      <button type="button" id="asK2" class="${kind === "fixed" ? "on" : ""}">Fixed amount</button></div>
+    <div id="asPctBox">
+      <p class="fine">Like Spend &amp; Save: a share of every payment from ${esc(from)} goes to savings.</p>
+      <label for="asPct">Share of each payment</label>
+      <div class="budwrap"><input id="asPct" inputmode="decimal" placeholder="e.g. 5" value="${cur && !isFixed(cur) ? esc(String(cur.auto.pct)) : ""}"><span>%</span></div></div>
+    <div id="asFixBox">
+      <p class="fine">A set amount on a schedule, like a target or fixed savings plan.</p>
+      <label for="asAmt">Amount each time</label>
+      <div class="budwrap"><span>₦</span><input id="asAmt" inputmode="decimal" placeholder="e.g. 20,000" value="${cur && isFixed(cur) ? esc(Number(cur.auto.amount).toLocaleString("en-NG")) : ""}"></div>
+      <label for="asEvery">How often</label>
+      <select id="asEvery">${[["day", "Every day"], ["week", "Every week"], ["month", "Every month"]].map(([v, l]) => `<option value="${v}" ${(cur && isFixed(cur) ? cur.auto.every : "week") === v ? "selected" : ""}>${l}</option>`).join("")}</select>
+      <label for="asStart">Next save date</label>
+      <input id="asStart" type="date" value="${cur && isFixed(cur) ? esc(nextSaveDate(cur)) : tomorrow}" min="${new Date().toISOString().slice(0, 10)}"></div>
     <label for="asTo">Saved into</label>
-    <input id="asTo" value="${esc(cur ? cur.name : from + " Spend & Save")}" autocomplete="off" ${cur ? "disabled" : ""}>
+    <input id="asTo" value="${esc(cur ? cur.name : from + (kind === "pct" ? " Spend & Save" : " Savings"))}" autocomplete="off" ${cur ? "disabled" : ""}>
     ${cur ? "" : `<label for="asBal">Already saved there now</label>
     <div class="budwrap"><span>₦</span><input id="asBal" inputmode="decimal" placeholder="0"></div>
-    <p class="fine">Check your ${esc(from)} app. Egom counts from today and adds ${"the share"} of each new payment.</p>`}
+    <p class="fine">Check your ${esc(from)} app. Egom starts counting from now.</p>`}
     <button class="btn primary" id="asSave" style="width:100%;margin-top:14px">${cur ? "Save change" : "Turn on auto-save"}</button>
     ${cur ? `<button class="btn ghost" id="asStop" style="width:100%;margin-top:6px">Stop auto-save</button><p class="fine" style="text-align:center">Stopping keeps what's already saved in ${esc(cur.name)}.</p>` : ""}`);
+  const show = () => {
+    $("asK1").classList.toggle("on", kind === "pct"); $("asK2").classList.toggle("on", kind === "fixed");
+    $("asPctBox").classList.toggle("hidden", kind !== "pct"); $("asFixBox").classList.toggle("hidden", kind !== "fixed");
+    if (!cur) { const v = $("asTo").value.trim(); if (!v || v === from + " Spend & Save" || v === from + " Savings") $("asTo").value = from + (kind === "pct" ? " Spend & Save" : " Savings"); }
+  };
+  $("asK1").onclick = () => { kind = "pct"; show(); }; $("asK2").onclick = () => { kind = "fixed"; show(); };
+  show();
   // freeze what a rule has added so far into a plain balance, so changing or stopping it never rewrites the past
   const freeze = (a) => ({ ...a, balance: accountBalance(bankKey(a.name)) ?? (Number(a.balance) || 0), as_of: new Date().toISOString() });
+  const potKey = cur ? bankKey(cur.name) : null;
   $("asSave").onclick = async () => {
-    const pct = parseFloat($("asPct").value.replace(",", "."));
-    if (!(pct > 0 && pct <= 100)) return toast("Type the percentage, for example 5");
     const now = new Date().toISOString();
+    let rule;
+    if (kind === "pct") {
+      const pct = parseFloat($("asPct").value.replace(",", "."));
+      if (!(pct > 0 && pct <= 100)) return toast("Type the percentage, for example 5");
+      rule = { from, kind: "pct", pct, since: now };
+    } else {
+      const amount = parseAmount($("asAmt").value), start = $("asStart").value;
+      if (!(amount > 0)) return toast("Type the amount, for example 20000");
+      if (!start) return toast("Pick the next save date");
+      rule = { from, kind: "fixed", amount, every: $("asEvery").value, start, since: now };
+    }
     let list = savedAccounts();
     if (cur) {
-      // the main account also needs its balance frozen, or the old share would be taken off again at the new rate
-      list = list.map((a) => bankKey(a.name) === bankKey(cur.name) ? { ...freeze(a), auto: { from, pct, since: now } } : bankKey(a.name) === from ? freeze(a) : a);
+      list = list.map((a) => bankKey(a.name) === potKey ? { ...freeze(a), auto: rule } : bankKey(a.name) === from ? freeze(a) : a);
     } else {
       const to = bankKey($("asTo").value.replace(/\s+/g, " ").trim());
       if (!to || to === from) return toast("Type a name for the savings account");
@@ -2807,16 +2926,25 @@ function openAutoSave(from) {
       const raw = ($("asBal").value || "").trim(), bal = raw ? parseAmount(raw) : 0;
       if (raw && !(bal >= 0)) return toast("Type the amount as a number");
       list = list.filter((a) => bankKey(a.name) !== to).map((a) => bankKey(a.name) === from ? freeze(a) : a);
-      list.push({ name: to, balance: bal || 0, as_of: now, auto: { from, pct, since: now } });
+      list.push({ name: to, balance: bal || 0, as_of: now, auto: rule });
     }
     close(); await saveAccounts(list); render();
-    toast(cur ? `Now saving ${pct}% of each ${from} payment` : `Auto-save is on: ${pct}% of each ${from} payment`);
+    toast(kind === "pct" ? `Auto-save is on: ${rule.pct}% of each ${from} payment` : `Auto-save is on: ${money(rule.amount)} every ${rule.every} from ${from}`);
   };
   if ($("asStop")) $("asStop").onclick = async () => {
     const b = $("asStop"); if (b.dataset.armed !== "1") { b.dataset.armed = "1"; b.textContent = "Tap again to stop"; return; }
-    const list = savedAccounts().map((a) => { if (bankKey(a.name) === bankKey(cur.name)) { const f = freeze(a); delete f.auto; return f; } return bankKey(a.name) === from ? freeze(a) : a; });
+    const list = savedAccounts().map((a) => { if (bankKey(a.name) === potKey) { const f = freeze(a); delete f.auto; return f; } return bankKey(a.name) === from ? freeze(a) : a; });
     close(); await saveAccounts(list); render(); toast("Auto-save stopped");
   };
+}
+// The next save day of a fixed rule, from today
+function nextSaveDate(a) {
+  const today = new Date().toISOString().slice(0, 10), ev = fixedEvents({ ...a, auto: { ...a.auto, since: "" } });
+  const last = ev.length ? ev[ev.length - 1].date : null;
+  if (!last) return a.auto.start;
+  const [y, m, d] = last.split("-").map(Number), sd = Number(a.auto.start.split("-")[2]);
+  const nx = a.auto.every === "day" ? new Date(Date.UTC(y, m - 1, d + 1)) : a.auto.every === "month" ? new Date(Date.UTC(y, m, Math.min(sd, new Date(Date.UTC(y, m + 1, 0)).getUTCDate()))) : new Date(Date.UTC(y, m - 1, d + 7));
+  const s = nx.toISOString().slice(0, 10); return s > today ? s : today;
 }
 // Who paid: the name read from the receipt, else the note you added ("Mr Jude"), else Unknown
 const payerOf = (r) => (r.counterparty || "").trim() || (r.note || "").split(";")[0].trim().slice(0, 40) || "Unknown";
@@ -3073,8 +3201,9 @@ const waLink = (code) => `https://wa.me/${BOT_NUMBER}?text=${encodeURIComponent(
 const DEMO_PROFILE = { user_id: "demo", email: "you@example.com", full_name: "Ada Obi", has_business: true, business_name: "Bright Homes Ltd", business_preset: "building", whatsapp: "2348012345678", onboarded: true,
   home_prefs: { accounts: {
     personal: [{ name: "Kuda", balance: 310000, as_of: "2000-01-01T00:00:00Z" }, { name: "GTBank", balance: 540000, as_of: "2000-01-01T00:00:00Z" }, { name: "OPay", balance: 185000, as_of: "2000-01-01T00:00:00Z" },
-      { name: "OPay Spend & Save", balance: 12500, as_of: "2000-01-01T00:00:00Z", auto: { from: "OPay", pct: 5, since: new Date(new Date().getFullYear(), new Date().getMonth() - 1, 1).toISOString() } }],
-    business: [{ name: "Moniepoint", balance: 4200000, as_of: "2000-01-01T00:00:00Z" }, { name: "Access", balance: 1350000, as_of: "2000-01-01T00:00:00Z" }, { name: "OPay", balance: 640000, as_of: "2000-01-01T00:00:00Z" }],
+      { name: "OPay Savings", balance: 60000, as_of: "2000-01-01T00:00:00Z", auto: { from: "OPay", kind: "fixed", amount: 20000, every: "week", start: new Date(Date.now() - 20 * 864e5).toISOString().slice(0, 10), since: new Date(Date.now() - 21 * 864e5).toISOString() } }],
+    business: [{ name: "Moniepoint", balance: 4200000, as_of: "2000-01-01T00:00:00Z" }, { name: "Access", balance: 1350000, as_of: "2000-01-01T00:00:00Z" }, { name: "OPay", balance: 640000, as_of: "2000-01-01T00:00:00Z" },
+      { name: "Moniepoint Spend & Save", balance: 35000, as_of: "2000-01-01T00:00:00Z", auto: { from: "Moniepoint", kind: "pct", pct: 5, since: new Date(new Date().getFullYear(), new Date().getMonth() - 1, 1).toISOString() } }],
   } } };
 let authEmail = "", resendAt = 0, resendTimer = null, onboardDraft = {}, linkPoll = null;
 
@@ -3090,7 +3219,7 @@ function showApp() {
   $("app").classList.remove("hidden"); $("tabbar").classList.remove("hidden"); $("addBtn").classList.remove("hidden");
   const nm = (profile?.full_name || "").trim().split(/\s+/).filter(Boolean);
   const initial = (nm.length ? nm.slice(0, 2).map((w) => w[0]).join("") : (profile?.email || "·")[0]).toUpperCase();
-  $("meBtn").textContent = initial;
+  $("meBtn").textContent = initial; $("meTabAv").textContent = initial;
   $("sideMeAv").textContent = initial;
   $("sideMeName").textContent = (profile?.full_name || "").trim() || "Your account";
   $("sideMeSub").textContent = profile?.email || "Account and settings";
@@ -3643,6 +3772,27 @@ function saveEgomContact() {
 }
 document.addEventListener("click", (e) => { const b = e.target.closest && e.target.closest("[data-savecontact]"); if (b) { e.preventDefault(); saveEgomContact(); } });
 $("meBtn").onclick = openSettings;
+$("meTab").onclick = openSettings;
+
+/* The month (‹ November ›) lives inside the big card on Home and Accounts, and in a slim row at the top of
+   the other pages that depend on the month. It works the hidden top-bar picker, so every page stays in step. */
+const MONTH_PAGES_BIZ = ["expenses", "docs", "quotes", "purchases"];
+function placeMonth() {
+  const v = $("view"); if (!v || v.querySelector(".hm")) return;
+  const biz = ledger === "business" && window.EgomBusiness && window.EgomBusiness._state;
+  const page = biz ? window.EgomBusiness._state.tab : tab;
+  const hero = v.querySelector(".g-hero");
+  const pill = (cls) => `<div class="hm ${cls}" role="group" aria-label="Month"><button type="button" data-mv="-1" aria-label="Previous month">${icon("chevL")}</button><b>${esc($("monthLbl").textContent)}</b><button type="button" data-mv="1" aria-label="Next month">${icon("chevR")}</button></div>`;
+  if (hero && (biz ? page === "home" : page === "home" || page === "accounts")) {
+    // the card's title ("Left after spending", "Total balance", "Profit this month") shares the row with the month
+    hero.insertAdjacentHTML("afterbegin", `<div class="hmwrap">${pill("in-hero")}</div>`);
+    const lab = hero.querySelector(".gl"); if (lab) hero.querySelector(".hmwrap").prepend(lab);
+  }
+  else if (biz ? MONTH_PAGES_BIZ.includes(page) : page === "tx" || page === "budget") v.insertAdjacentHTML("afterbegin", `<div class="hmrow">${pill("")}</div>`);
+  else return;
+  v.querySelectorAll(".hm [data-mv]").forEach((b) => b.onclick = () => $(b.dataset.mv === "1" ? "nextM" : "prevM").click());
+}
+new MutationObserver(() => placeMonth()).observe($("view"), { childList: true });
 $("sideMe").onclick = openSettings;
 
 // ---- Start ------------------------------------------------------------------------------
