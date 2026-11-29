@@ -65,7 +65,7 @@
     tab: "home", docMode: "invoices", filter: "all", period: "month", spendBy: "job", custQuery: "",
     active: false, hiddenTabs: [],
   };
-  try { const u = JSON.parse(localStorage.getItem("egom.biz.ui") || "{}"); Object.assign(S, { tab: "home", docMode: u.docMode || "invoices", period: u.period || "month" }); // always open on Home } catch (e) { /* first visit */ }
+  try { const u = JSON.parse(localStorage.getItem("egom.biz.ui") || "{}"); Object.assign(S, { tab: "home", docMode: u.docMode || "invoices", period: u.period || "month" }); /* always open on Home */ } catch (e) { /* first visit */ }
   const saveUi = () => { try { localStorage.setItem("egom.biz.ui", JSON.stringify({ tab: S.tab, docMode: S.docMode, period: S.period })); } catch (e) { /* private mode */ } };
 
   /* ---------------- data ---------------- */
