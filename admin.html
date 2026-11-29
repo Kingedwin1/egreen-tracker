@@ -60,6 +60,14 @@
   .rows .r .tr i{display:block;height:100%;border-radius:99px;background:var(--bar)}
   .rows .r b{text-align:right;font-variant-numeric:tabular-nums;font-weight:600}
   .rows .r b small{display:block;font-weight:500;color:var(--muted);font-size:11.5px}
+  .hero{margin-bottom:14px;display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:18px 32px}
+  .hero p{margin:0;color:var(--muted);font-size:13px;font-weight:500}
+  .hero .big{display:block;font:700 46px/1.05 var(--display);letter-spacing:-.03em;margin:6px 0 6px;font-variant-numeric:tabular-nums}
+  .hero .big + small{color:var(--muted);font-size:13px}
+  .hero .split{display:flex;gap:28px}
+  .hero .split b{display:block;font:700 22px/1.2 var(--display);letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+  .hero .split .in b{color:var(--good)}
+  @media (max-width:600px){.hero .big{font-size:36px}.hero .split{gap:20px}.hero .split b{font-size:19px}}
   .stat{display:flex;justify-content:space-between;gap:12px;padding:9px 0;border-top:1px solid var(--line);font-size:14px}
   .stat:first-of-type{border-top:0}
   .stat span{color:var(--ink2)}
@@ -115,6 +123,8 @@
   <main id="dash" class="hidden">
     <div class="warn hidden" id="mfaWarn" role="note"><b>!</b><span>Your admin account doesn't have two-step verification yet. Turn it on in Egom → Account → Security, because this page shows every user.</span></div>
 
+    <section class="card hero hidden" id="moneyHero"></section>
+
     <div class="grid kpis" id="kpis"></div>
 
     <div class="grid two">
@@ -130,7 +140,7 @@
     </div>
 
     <div class="grid two">
-      <section class="card"><h2>Money tracked</h2><p class="sub">All users combined, last 30 days</p><div id="money"></div></section>
+      <section class="card"><h2>Money tracked</h2><p class="sub">All users combined. Money in shown +, money out −. Moves between a person's own accounts aren't counted.</p><div id="money"></div></section>
       <section class="card"><h2>Security and alerts</h2><p class="sub">Share of users who turned these on</p><div class="rows" id="security"></div></section>
     </div>
 
@@ -175,16 +185,16 @@ async function start() {
 }
 async function load() {
   $("refresh").disabled = true;
-  const [o, u] = await Promise.all([sb.rpc("egom_admin_overview"), sb.rpc("egom_admin_users", { p_limit: 500 })]);
+  const [o, u, m] = await Promise.all([sb.rpc("egom_admin_overview"), sb.rpc("egom_admin_users", { p_limit: 500 }), sb.rpc("egom_admin_money")]);
   $("refresh").disabled = false;
   if (o.error || u.error) {
     const msg = (o.error || u.error).message || "";
     return gate("No access", /not allowed/i.test(msg) ? "This account isn't an Egom admin, or it still needs its two-step code. Open Egom, finish signing in, then reload this page." : "Couldn't load the dashboard: " + msg, true);
   }
-  show(o.data, u.data);
+  show(o.data, u.data, m.error ? null : m.data);
 }
 
-function show(o, list) {
+function show(o, list, M) {
   users = list || [];
   $("gate").classList.add("hidden"); $("dash").classList.remove("hidden");
   $("asof").textContent = "Updated " + new Date(o.as_of).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
@@ -213,8 +223,18 @@ function show(o, list) {
   $("health").innerHTML = stat("Last record by WhatsApp", R.whatsapp_last ? ago(R.whatsapp_last) : "never");
   $("biz").innerHTML = [stat("Customers", n(B.customers)), stat("Quotes", n(B.quotes)), stat("Invoices sent", n(sent)),
     stat("Payments recorded", n(B.payments)), stat("Vendors", n(B.vendors)), stat("Purchases", n(B.purchases))].join("");
-  $("money").innerHTML = [stat("Money in", naira(R.money_in_30d)), stat("Money out", naira(R.money_out_30d)),
-    stat("Invoiced by businesses", naira((B.invoiced_30d || 0) / 100)), stat("Paid to businesses", naira((B.paid_30d || 0) / 100))].join("");
+  // Money tracked: everyone's money in and out added together (moves between a person's own accounts left out)
+  if (M && M.all) {
+    const A = M.all, tot = Number(A.in) + Number(A.out);
+    $("moneyHero").innerHTML = `<div><p>Money tracked on Egom, all time</p><span class="big">${naira(tot)}</span>
+        <small>${n(A.records)} records from ${n(A.people)} ${A.people === 1 ? "person" : "people"}${A.since ? ` since ${new Date(A.since).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}` : ""}${M.added_7d ? ` · <em style="font-style:normal;color:var(--good);font-weight:600">+${naira(M.added_7d)}</em> added this week` : ""}</small></div>
+      <div class="split"><span class="in"><p>Money in</p><b>${naira(A.in)}</b></span><span><p>Money out</p><b>${naira(A.out)}</b></span></div>`;
+    $("moneyHero").classList.remove("hidden");
+  }
+  const period = (label, x) => stat(label, `<span style="color:var(--good)">+${naira(x.in)}</span> · −${naira(x.out)}`);
+  $("money").innerHTML = (M ? [period("All time", M.all), period("Last 30 days", M.d30), period("Last 7 days", M.d7)]
+      : [stat("Money in, 30 days", naira(R.money_in_30d)), stat("Money out, 30 days", naira(R.money_out_30d))]).join("")
+    + [stat("Invoiced by businesses, 30 days", naira((B.invoiced_30d || 0) / 100)), stat("Paid to businesses, 30 days", naira((B.paid_30d || 0) / 100))].join("");
   rows("security", [["Two-step verification", U.two_step], ["Password set", U.password], ["Notifications on", U.push]], total, true);
   drawUsers();
 }

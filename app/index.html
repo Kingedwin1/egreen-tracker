@@ -928,6 +928,10 @@ html,body{background:var(--bg)}
 @media (min-width:1024px) and (max-width:1279px){.lf-table .c-note{display:none}.lf-table col.c-note{width:0}}
 @media (min-width:1280px){.lf-table .c-who{width:26%}.lf-table col.c-note{width:18%}}
 
+.autobox{display:flex;align-items:center;gap:12px;padding:12px 14px;margin:0 0 6px;border-radius:14px;background:var(--surface);border:1px solid var(--line)}
+.autobox>svg{flex:0 0 auto;width:20px;height:20px}
+.autobox span{flex:1;min-width:0}.autobox b{display:block;font-size:14px}.autobox small{color:var(--ink-2);font-size:12.5px}
+.txd-add{color:var(--accent);font-weight:700}
 </style>
 </head>
 <body><div id="blobs" aria-hidden="true"><i class="b1"></i><i class="b2"></i><i class="b3"></i><i class="b4"></i><i class="b5"></i></div>
@@ -1844,7 +1848,9 @@ const expenses = (list) => list.filter((r) => r.kind === "expense");
 const incomes = (list) => list.filter((r) => r.kind === "income");
 const sum = (list, f = spend) => list.reduce((a, r) => a + f(r), 0);
 function toast(t) { const el = document.createElement("div"); el.className = "toast"; el.textContent = t; document.body.appendChild(el); setTimeout(() => el.remove(), 2200); }
-const bankKey = (b) => { b = String(b || "").trim(); if (!b) return "Other / unknown"; const k = Object.keys(BANK_STYLE).find((x) => b.toLowerCase().includes(x.toLowerCase())); return k || b; };
+// Savings pots inside a bank app ("OPay Spend & Save", "Kuda Save") are accounts of their own, not the bank itself
+const SAVINGS_WORDS = /\b(save|savings|spend\s*(&|and|\+)\s*save|owealth|vault|target|piggy)\b/i;
+const bankKey = (b) => { b = String(b || "").trim(); if (!b) return "Other / unknown"; if (SAVINGS_WORDS.test(b)) return b.replace(/\s+/g, " "); const k = Object.keys(BANK_STYLE).find((x) => b.toLowerCase().includes(x.toLowerCase())); return k || b; };
 
 /* ============ data ============ */
 let demoKeep = null, rowsLoaded = false;
@@ -1915,7 +1921,7 @@ async function refreshIfChanged() {
 }
 
 /* App updates: when a new version is on egom.ng, switch to it the next time you come back to the app */
-const BUILD = "446754ca0e4c";
+const BUILD = "90f4d6937454";
 let updateWaiting = false;
 async function checkForUpdate() {
   if (demo || BUILD.startsWith("__") || !location.pathname.startsWith("/app")) return;
@@ -2619,8 +2625,34 @@ const effect = (r, name) => {
   if (r.kind === "expense" && from) v -= spend(r);
   if (r.kind === "income" && from) v += Number(r.amount);
   if (r.kind === "transfer") { if (from) v -= spend(r); if (to) v += Number(r.amount); }
+  for (const a of autoRules()) {
+    const s = autoPart(r, a); if (!s) continue;
+    if (name === a.auto.from) v -= s;
+    if (name === bankKey(a.name)) v += s;
+  }
   return v;
 };
+
+/* ---- Auto-save (Spend & Save and the like) ----
+   Some bank apps move a share of every payment into savings by themselves. Egom copies that rule:
+   for each payment from the main account after the rule started, that share leaves the main account
+   and lands in the savings account. It is your own money moving, so it never counts as spending.
+   The rule lives on the savings account: { name, balance, as_of, auto: { from, pct, since } } */
+let _autoKey = null, _autoList = [];
+function autoRules() {
+  const list = savedAccounts();
+  if (list !== _autoKey) { _autoKey = list; _autoList = list.filter((a) => a.auto && a.auto.from && Number(a.auto.pct) > 0); }
+  return _autoList;
+}
+function autoPart(r, a) {
+  if (r.kind !== "expense" || !r.bank || bankKey(r.bank) !== a.auto.from) return 0;
+  const when = r.created_at || ((r.tx_date || "") + "T23:59:59");
+  if (when <= (a.auto.since || "")) return 0;
+  return Math.round(spend(r) * Number(a.auto.pct)) / 100;
+}
+const autoInto = (name) => autoRules().find((a) => a.auto.from === name);       // the savings account this one feeds
+const autoOf = (name) => autoRules().find((a) => bankKey(a.name) === name);     // the rule on a savings account
+function savedSoFar(a) { return rows.filter(inLedger).reduce((t, r) => t + autoPart(r, a), 0); }
 function accountBalance(name) {
   const a = savedAccounts().find((x) => bankKey(x.name) === name);
   if (!a) return null;
@@ -2652,7 +2684,7 @@ function renderAccounts() {
     ${names.length ? `<div class="acclist">${names.map((n) => { const v = accountBalance(n), io = monthIO(n); return `
       <button class="accrow" data-acc="${esc(n)}">
         <span class="accmono" style="background:${accColor(n)}">${mono(n)}</span>
-        <span class="accmid"><b>${esc(n)}</b><small>${io.inn ? `<span class="inc">+${money(io.inn)}</span> · ` : ""}${io.out ? `−${money(io.out)} ` : ""}${io.inn || io.out ? "this month" : "No activity this month"}</small></span>
+        <span class="accmid"><b>${esc(n)}</b><small>${autoOf(n) ? `Saves ${esc(String(autoOf(n).auto.pct))}% of every ${esc(autoOf(n).auto.from)} payment${io.inn ? ` · <span class="inc">+${money(io.inn)}</span> this month` : ""}` : `${io.inn ? `<span class="inc">+${money(io.inn)}</span> · ` : ""}${io.out ? `−${money(io.out)} ` : ""}${io.inn || io.out ? "this month" : "No activity this month"}`}</small></span>
         <span class="accbal">${v === null ? `<em>Set balance</em>` : (v < 0 ? "−" : "") + money(Math.abs(v))}</span></button>`; }).join("")}</div>`
       : `<div class="gcard"><p class="gempty">No accounts yet. Add your bank or wallet, or forward a receipt and Egom will pick it up.</p></div>`}
     <p class="fine" style="text-align:center;margin:4px 0 0">Balances follow your receipts. Moved money between your own accounts or took out cash? <button type="button" class="linkbtn inl" id="accMove">Note it here</button> so the balances stay right.</p>`;
@@ -2687,17 +2719,64 @@ function openAccountForm(name = "", preset = "") {
   if ($("afRemove")) $("afRemove").onclick = async () => { close(); await saveAccounts(savedAccounts().filter((x) => bankKey(x.name) !== name)); render(); };
 }
 function openAccount(name) {
-  const v = accountBalance(name);
+  const v = accountBalance(name), pot = autoOf(name), feeds = autoInto(name);
   const recent = rows.filter((r) => inLedger(r) && effect(r, name) !== 0).sort((a, b) => (b.tx_date || "").localeCompare(a.tx_date || "")).slice(0, 6);
   const close = sheet("ac", esc(name), `
     <div class="accsheet"><span class="accmono big" style="background:${accColor(name)}">${mono(name)}</span>
       <div><p class="gs" style="margin:0">Balance</p><p class="gamt">${v === null ? "Not set" : (v < 0 ? "−" : "") + money(Math.abs(v))}</p></div>
       <button class="btn" id="acBal" style="margin-left:auto">${v === null ? "Set balance" : "Update"}</button></div>
     <button class="btn" id="acMove" style="width:100%;margin:12px 0 4px">Note a move to another account</button>
+    ${pot ? `<div class="autobox">${icon("swap")}<span><b>Auto-save: ${esc(String(pot.auto.pct))}% of every ${esc(pot.auto.from)} payment</b><small>${money(savedSoFar(pot))} saved since ${esc(prettyDay(pot.auto.since.slice(0, 10)))}. Egom adds it as you spend.</small></span><button class="linkbtn" id="acAuto" type="button">Change</button></div>`
+      : feeds ? `<div class="autobox">${icon("swap")}<span><b>${esc(String(feeds.auto.pct))}% of each payment goes to ${esc(feeds.name)}</b><small>Egom moves it for you as you spend.</small></span><button class="linkbtn" id="acAuto" type="button">Change</button></div>`
+      : !/^cash$|petty/i.test(name) ? `<button class="btn ghost" id="acAuto" style="width:100%;margin:0 0 4px">Set up auto-save (like Spend &amp; Save)</button>` : ""}
     <label>Recent</label>
-    ${recent.length ? recent.map((r) => { const e = effect(r, name); return `<div class="grow"><span>${esc(r.kind === "transfer" ? (bankKey(r.bank) === name ? `To ${r.to_bank || "another account"}` : `From ${r.bank}`) : r.counterparty || r.category || "")}<small class="gs" style="display:block">${esc(prettyDay(r.tx_date))}${r.kind === "expense" ? " · " + esc(r.category || "") : ""}</small></span><b class="${e > 0 ? "inc" : ""}">${e > 0 ? "+" : "−"}${money(Math.abs(e))}</b></div>`; }).join("") : `<p class="gempty">Nothing recorded for this account yet.</p>`}`);
+    ${recent.length ? recent.map((r) => { const e = effect(r, name), save = (pot && autoPart(r, pot)) || (feeds && autoPart(r, feeds)) || 0;
+      const what = pot && r.kind === "expense" ? `${pot.auto.pct}% of ${r.counterparty || r.category || "a payment"}` : r.kind === "transfer" ? (bankKey(r.bank) === name ? `To ${r.to_bank || "another account"}` : `From ${r.bank}`) : r.counterparty || r.category || "";
+      return `<div class="grow"><span>${esc(what)}<small class="gs" style="display:block">${esc(prettyDay(r.tx_date))}${r.kind === "expense" && !pot ? " · " + esc(r.category || "") : ""}${feeds && save ? ` · ${money(save)} to savings` : ""}</small></span><b class="${e > 0 ? "inc" : ""}">${e > 0 ? "+" : "−"}${money(Math.abs(e))}</b></div>`; }).join("") : `<p class="gempty">Nothing recorded for this account yet.</p>`}`);
   $("acBal").onclick = () => { close(); openAccountForm(name); };
   $("acMove").onclick = () => { close(); openMove("transfer", name); };
+  if ($("acAuto")) $("acAuto").onclick = () => { close(); openAutoSave(pot ? pot.auto.from : name); };
+}
+function openAutoSave(from) {
+  const cur = autoInto(from);
+  const close = sheet("as", "Auto-save from " + esc(from), `
+    <p class="fine" style="margin-top:0">Does ${esc(from)} move part of every payment into savings by itself, like Spend &amp; Save? Tell Egom the rule and it will move the same amount here, so both balances stay right. It never counts as spending.</p>
+    <label for="asPct">Share of each payment</label>
+    <div class="budwrap"><input id="asPct" inputmode="decimal" placeholder="e.g. 5" value="${cur ? esc(String(cur.auto.pct)) : ""}"><span>%</span></div>
+    <label for="asTo">Saved into</label>
+    <input id="asTo" value="${esc(cur ? cur.name : from + " Spend & Save")}" autocomplete="off" ${cur ? "disabled" : ""}>
+    ${cur ? "" : `<label for="asBal">Already saved there now</label>
+    <div class="budwrap"><span>₦</span><input id="asBal" inputmode="decimal" placeholder="0"></div>
+    <p class="fine">Check your ${esc(from)} app. Egom counts from today and adds ${"the share"} of each new payment.</p>`}
+    <button class="btn primary" id="asSave" style="width:100%;margin-top:14px">${cur ? "Save change" : "Turn on auto-save"}</button>
+    ${cur ? `<button class="btn ghost" id="asStop" style="width:100%;margin-top:6px">Stop auto-save</button><p class="fine" style="text-align:center">Stopping keeps what's already saved in ${esc(cur.name)}.</p>` : ""}`);
+  // freeze what a rule has added so far into a plain balance, so changing or stopping it never rewrites the past
+  const freeze = (a) => ({ ...a, balance: accountBalance(bankKey(a.name)) ?? (Number(a.balance) || 0), as_of: new Date().toISOString() });
+  $("asSave").onclick = async () => {
+    const pct = parseFloat($("asPct").value.replace(",", "."));
+    if (!(pct > 0 && pct <= 100)) return toast("Type the percentage, for example 5");
+    const now = new Date().toISOString();
+    let list = savedAccounts();
+    if (cur) {
+      // the main account also needs its balance frozen, or the old share would be taken off again at the new rate
+      list = list.map((a) => bankKey(a.name) === bankKey(cur.name) ? { ...freeze(a), auto: { from, pct, since: now } } : bankKey(a.name) === from ? freeze(a) : a);
+    } else {
+      const to = bankKey($("asTo").value.replace(/\s+/g, " ").trim());
+      if (!to || to === from) return toast("Type a name for the savings account");
+      if (autoOf(to)) return toast(to + " already has an auto-save");
+      const raw = ($("asBal").value || "").trim(), bal = raw ? parseAmount(raw) : 0;
+      if (raw && !(bal >= 0)) return toast("Type the amount as a number");
+      list = list.filter((a) => bankKey(a.name) !== to).map((a) => bankKey(a.name) === from ? freeze(a) : a);
+      list.push({ name: to, balance: bal || 0, as_of: now, auto: { from, pct, since: now } });
+    }
+    close(); await saveAccounts(list); render();
+    toast(cur ? `Now saving ${pct}% of each ${from} payment` : `Auto-save is on: ${pct}% of each ${from} payment`);
+  };
+  if ($("asStop")) $("asStop").onclick = async () => {
+    const b = $("asStop"); if (b.dataset.armed !== "1") { b.dataset.armed = "1"; b.textContent = "Tap again to stop"; return; }
+    const list = savedAccounts().map((a) => { if (bankKey(a.name) === bankKey(cur.name)) { const f = freeze(a); delete f.auto; return f; } return bankKey(a.name) === from ? freeze(a) : a; });
+    close(); await saveAccounts(list); render(); toast("Auto-save stopped");
+  };
 }
 const prettyDay = (d) => { if (!d) return ""; const x = new Date(d + "T12:00:00"); return x.toLocaleDateString("en-GB", { day: "numeric", month: "short" }); };
 
@@ -2892,7 +2971,8 @@ function openTx(id) {
       ${hasBiz() ? row("Ledger", r.space === "business" ? esc(bizName()) : "Personal") : ""}
       ${row("Type", KIND[r.kind] || "Expense")}
       ${row("Date", when)}
-      ${r.bank ? row(r.kind === "income" ? "Paid into" : "Paid from", esc(r.bank)) : ""}
+      ${row(r.kind === "income" ? "Paid into" : r.kind === "transfer" ? "From" : "Paid from", r.bank ? esc(r.bank) : `<span class="txd-add">Add account</span>`, true)}
+      ${r.kind === "transfer" ? row("To", r.to_bank ? esc(r.to_bank) : `<span class="txd-add">Add account</span>`, true) : ""}
       ${r.kind === "expense" && Number(r.fee) ? row("Bank charge", money(Number(r.fee))) : ""}
       ${r.reference ? row("Reference", `<span class="txd-ref">${esc(r.reference)}</span>`) : ""}
       ${r.note ? row("Note", esc(r.note)) : ""}
@@ -2909,6 +2989,9 @@ function openTx(id) {
       <label for="eCat">Category</label><select id="eCat">${(cats.includes(r.category) ? cats : [r.category, ...cats]).map((c) => `<option ${c === r.category ? "selected" : ""}>${esc(c)}</option>`).join("")}</select>
       <div class="${hasBiz() ? "" : "hidden"}"><label for="eSp">Ledger</label><select id="eSp"><option value="personal" ${r.space === "personal" ? "selected" : ""}>Personal</option><option value="business" ${r.space === "business" ? "selected" : ""}>${esc(bizName())}</option></select></div>
       <label for="eKind">Type</label><select id="eKind">${Object.entries(KIND).map(([k, l]) => `<option value="${k}" ${r.kind === k ? "selected" : ""}>${l}</option>`).join("")}</select>
+      <label for="eAcc" id="eAccL">${r.kind === "income" ? "Paid into" : r.kind === "transfer" ? "From" : "Paid from"}</label><input id="eAcc" list="eAccList" value="${esc(r.bank || "")}" placeholder="Bank, wallet or Cash" autocomplete="off">
+      <div id="eToWrap" class="${r.kind === "transfer" ? "" : "hidden"}"><label for="eTo">To</label><input id="eTo" list="eAccList" value="${esc(r.to_bank || "")}" placeholder="e.g. OPay Spend & Save or Cash" autocomplete="off"></div>
+      <datalist id="eAccList">${[...new Set([...accountNames(), "Cash", ...Object.keys(BANK_STYLE)])].map((b) => `<option value="${esc(b)}">`).join("")}</datalist>
       <label for="eNote">Note</label><input id="eNote" value="${esc(r.note || "")}" placeholder="e.g. Lekki job">`;
     $("txdFoot").innerHTML = `<button class="btn" id="eCancel">Cancel</button><div style="flex:1"></div><button class="btn primary" id="eSave">Save</button>`;
     const refreshCats = () => {
@@ -2917,9 +3000,13 @@ function openTx(id) {
       const guess = cs.includes(cur) ? cur : kind === "income" ? EX.incomeCategory(`${r.narration || ""} ${r.counterparty || ""} ${r.note || ""}`, sp) : (sp === "business" ? r.category_business : r.category_personal);
       $("eCat").innerHTML = cs.map((c) => `<option ${c === guess ? "selected" : ""}>${esc(c)}</option>`).join("");
     };
-    $("eSp").onchange = refreshCats; $("eKind").onchange = refreshCats;
+    $("eSp").onchange = refreshCats;
+    $("eKind").onchange = () => { refreshCats(); const k = $("eKind").value; $("eToWrap").classList.toggle("hidden", k !== "transfer"); $("eAccL").textContent = k === "income" ? "Paid into" : k === "transfer" ? "From" : "Paid from"; };
     $("eCancel").onclick = view;
-    $("eSave").onclick = () => { const patch = {}; if ($("eCat").value !== r.category) patch.category = $("eCat").value; if ($("eSp").value !== r.space) patch.space = $("eSp").value; if ($("eKind").value !== r.kind) patch.kind = $("eKind").value; if ($("eNote").value.trim() !== (r.note || "")) patch.note = $("eNote").value.trim() || null; close(); if (Object.keys(patch).length) updateRow(id, patch); };
+    $("eSave").onclick = () => { const patch = {}; if ($("eCat").value !== r.category) patch.category = $("eCat").value; if ($("eSp").value !== r.space) patch.space = $("eSp").value; if ($("eKind").value !== r.kind) patch.kind = $("eKind").value; if ($("eNote").value.trim() !== (r.note || "")) patch.note = $("eNote").value.trim() || null;
+      const acc = $("eAcc").value.replace(/\s+/g, " ").trim(), accK = acc ? bankKey(acc) : null; if ((accK || null) !== (r.bank || null)) patch.bank = accK;
+      const kindNow = $("eKind").value, to = $("eTo").value.replace(/\s+/g, " ").trim(), toK = kindNow === "transfer" && to ? bankKey(to) : null; if (toK !== (r.to_bank || null)) patch.to_bank = toK;
+      close(); if (Object.keys(patch).length) updateRow(id, patch); };
     $("eCat").focus();
   };
   view();
@@ -2938,7 +3025,8 @@ const BOT_DISPLAY = fmtPhone(BOT_NUMBER);
 const waLink = (code) => `https://wa.me/${BOT_NUMBER}?text=${encodeURIComponent("LINK " + code)}`;
 const DEMO_PROFILE = { user_id: "demo", email: "you@example.com", full_name: "Ada Obi", has_business: true, business_name: "Bright Homes Ltd", business_preset: "building", whatsapp: "2348012345678", onboarded: true,
   home_prefs: { accounts: {
-    personal: [{ name: "Kuda", balance: 310000, as_of: "2000-01-01T00:00:00Z" }, { name: "GTBank", balance: 540000, as_of: "2000-01-01T00:00:00Z" }],
+    personal: [{ name: "Kuda", balance: 310000, as_of: "2000-01-01T00:00:00Z" }, { name: "GTBank", balance: 540000, as_of: "2000-01-01T00:00:00Z" }, { name: "OPay", balance: 185000, as_of: "2000-01-01T00:00:00Z" },
+      { name: "OPay Spend & Save", balance: 12500, as_of: "2000-01-01T00:00:00Z", auto: { from: "OPay", pct: 5, since: new Date(new Date().getFullYear(), new Date().getMonth() - 1, 1).toISOString() } }],
     business: [{ name: "Moniepoint", balance: 4200000, as_of: "2000-01-01T00:00:00Z" }, { name: "Access", balance: 1350000, as_of: "2000-01-01T00:00:00Z" }, { name: "OPay", balance: 640000, as_of: "2000-01-01T00:00:00Z" }],
   } } };
 let authEmail = "", resendAt = 0, resendTimer = null, onboardDraft = {}, linkPoll = null;
