@@ -1767,6 +1767,8 @@ const hasBiz = () => !!profile?.has_business;
 const bizName = () => (profile?.business_name || "").trim() || "Business";
 // Personal and business are kept apart: no combined view.
 const LEDGERS = () => hasBiz() ? { personal: "Personal", business: bizName() } : { all: "Egom" };
+// Short business name for the Personal/Business switch: the full name if it fits, else the first word and "…"
+const shortBiz = (n) => { n = String(n || "Business").trim(); if (n.length <= 16) return n; const w = n.split(/\s+/)[0]; return (w.length > 14 ? w.slice(0, 12) : w) + "…"; };
 const spaceLabel = (sp) => sp === "business" ? bizName() : "Personal";
 const catsFor = (space, kind) => kind === "income" ? EX.INCOME_CATEGORIES : CATEGORIES[space];
 ICON["Salary"] = "💼"; ICON["Sales & Customer Payments"] = "🧾"; ICON["Gifts & Support"] = "🎁"; ICON["Refunds & Reversals"] = "↩️"; ICON["Loans & Investment"] = "📈"; ICON["Other Income"] = "💰";
@@ -1951,7 +1953,7 @@ async function refreshIfChanged() {
 }
 
 /* App updates: when a new version is on egom.ng, switch to it the next time you come back to the app */
-const BUILD = "136a57f27b91";
+const BUILD = "4bb390dfcf74";
 let updateWaiting = false;
 async function checkForUpdate() {
   if (demo || BUILD.startsWith("__") || !location.pathname.startsWith("/app")) return;
@@ -2014,8 +2016,11 @@ function render() {
   $("view").dataset.tab = tab;
   $("ledRow").classList.toggle("hidden", !hasBiz());
   if (hasBiz()) {
-    $("ledgerSeg").innerHTML = Object.entries(LEDGERS()).map(([k, v]) => `<button type="button" data-l="${k}" class="${k === ledger ? "on" : ""}">${k === "business" ? icon("briefcase") : icon("person")}<span>${esc(v)}</span></button>`).join("");
-    $("ledgerSeg").querySelectorAll("button").forEach((b) => b.onclick = () => { if (ledger === b.dataset.l) return; ledger = b.dataset.l; catFilter = null; selDay = null; catSel = null; saveUi(); render(); });
+    $("ledgerSeg").innerHTML = Object.entries(LEDGERS()).map(([k, v]) => `<button type="button" data-l="${k}" class="${k === ledger ? "on" : ""}">${k === "business" ? icon("briefcase") : icon("person")}<span>${esc(k === "business" ? shortBiz(v) : v)}</span></button>`).join("");
+    $("ledgerSeg").querySelectorAll("button").forEach((b) => b.onclick = () => { if (ledger === b.dataset.l) return; ledger = b.dataset.l; catFilter = null; selDay = null; catSel = null;
+      // switching between Personal and Business always lands on that side's Home
+      tab = "home"; if (window.EgomBusiness && window.EgomBusiness._state) window.EgomBusiness._state.tab = "home";
+      saveUi(); render(); scrollTo(0, 0); });
   }
   { const [y0, m0] = ym.split("-").map(Number); $("monthLbl").textContent = new Date(y0, m0 - 1, 1).toLocaleDateString("en-GB", { month: y0 === now.getFullYear() ? "long" : "short" }) + (y0 !== now.getFullYear() ? " " + y0 : ""); }
   // Business side: its own app (business.js), loaded the first time someone opens it
@@ -2033,7 +2038,7 @@ function render() {
 }
 
 /* ============ Egom Business (business.js): invoices, quotes, customers, reports ============ */
-const BIZ_VERSION = "20";   // raise with every business.js update so phones fetch the new copy
+const BIZ_VERSION = "21";   // raise with every business.js update so phones fetch the new copy
 let bizLoading = null;
 function loadBusiness() {
   if (window.EgomBusiness) return Promise.resolve(window.EgomBusiness);

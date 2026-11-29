@@ -280,11 +280,7 @@
     const spentOnly = !mIn && mOut > 0;
     const delta = !spentOnly && prevProfit && prevProfit > 0 ? Math.round((profit - prevProfit) / prevProfit * 100) : null;
     return `
-      <div class="bz-row bz-head"><button class="bz-switch" id="bzSwitch" type="button" aria-haspopup="dialog" aria-label="${esc(S.biz.name)}. Switch between Personal and Business">
-          <span class="bz-switch-ic">${svg(P.bag, 16)}</span><h2>${esc(S.biz.name)}</h2>${svg(P.chevDown, 18)}</button>
-</div>
       <section class="g-hero">
-        <div class="gh-month" role="group" aria-label="Month"><button type="button" id="bzPrevM" aria-label="Previous month">${svg(P.chevL, 16)}</button><b>${esc(new Date(ymNow + "-15").toLocaleDateString("en-GB", { month: "long", year: ymNow.slice(0, 4) === today().slice(0, 4) ? undefined : "numeric" }))}</b><button type="button" id="bzNextM" aria-label="Next month">${svg(P.chevR, 16)}</button></div>
         <div class="gh-top"><div><p class="gl">${(spentOnly ? "Spent" : profit < 0 ? "Loss" : "Profit") + (ymNow === today().slice(0, 7) ? " this month" : "")}</p><p class="gbig">${profit < 0 && !spentOnly ? "−" : ""}${K(Math.abs(profit))}</p></div>
           ${delta !== null ? `<p class="bz-delta ${delta < 0 ? "dn" : ""}">${delta < 0 ? "▼" : "▲"} ${Math.abs(delta)}% vs last month</p>` : ""}</div>
         ${(() => { const sp = E().heroSpark ? E().heroSpark() : ""; return sp ? `<div class="gspark">${sp}</div>` : ""; })()}
@@ -341,9 +337,6 @@
     if ($("bzSettings")) $("bzSettings").onclick = openSettings;
     $("bzOwed").onclick = () => { S.tab = "docs"; S.docMode = "invoices"; S.filter = "unpaid"; saveUi(); draw(); };
     $("bzMoney").onclick = () => { S.tab = "banks"; saveUi(); draw(); window.scrollTo(0, 0); };
-    $("bzSwitch").onclick = openLedgerSwitch;
-    $("bzPrevM").onclick = () => $("prevM").click();
-    $("bzNextM").onclick = () => $("nextM").click();
     if ($("bzOwe")) $("bzOwe").onclick = () => { S.tab = "purchases"; S.filter = S.purchases.some(pLate) ? "late" : "unpaid"; saveUi(); draw(); window.scrollTo(0, 0); };
     if ($("bzDrafts")) $("bzDrafts").onclick = () => { S.tab = "docs"; S.filter = "draft"; saveUi(); draw(); window.scrollTo(0, 0); };
     if ($("bzWaitQ")) $("bzWaitQ").onclick = () => { S.tab = "quotes"; S.filter = "open"; saveUi(); draw(); window.scrollTo(0, 0); };
@@ -1820,7 +1813,7 @@
 .g-hero{position:relative}
 .bz .g-hero .gh-top{flex-direction:column;align-items:flex-start;gap:6px}
 .bz-basis{opacity:.7;margin-top:10px !important}
-body.bz-on.bz-home #ledRow,body.bz-on.bz-home .top .mpill{display:none}
+
 .bz-acts button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;height:72px;border-radius:20px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:inherit;font-size:12px;font-weight:600;cursor:pointer}
 .bz-panel{margin-top:14px;padding:6px 16px;border-radius:20px;background:var(--bg);border:1px solid var(--line)}
 .bz-panel>.bz-row{padding:10px 0}
