@@ -981,6 +981,29 @@ html,body{background:var(--bg)}
 .hmwrap{justify-content:space-between;align-items:center;gap:10px;margin:0 0 10px}
 .hmwrap .gl{margin:0!important}
 .hmwrap .hm.in-hero{margin:0}
+/* ---- Savings goals ---- */
+.goallist{display:flex;flex-direction:column;gap:10px;margin-bottom:6px}
+.goalrow{display:flex;align-items:center;gap:14px;width:100%;padding:14px 16px;border:0;border-radius:24px;background:var(--glass);box-shadow:var(--glass-edge);-webkit-backdrop-filter:blur(12px) saturate(140%);backdrop-filter:blur(12px) saturate(140%);color:var(--ink);font:inherit;text-align:left;cursor:pointer}
+.goalrow .accmid{flex:1;min-width:0}
+.goalrow .gring b{font-size:22px!important}
+.goaltop{display:flex;align-items:center;gap:8px;justify-content:space-between}
+.goaltop b{font-size:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.goalamt{display:block;font-size:14px;color:var(--muted);margin-top:2px}
+.goalamt b{color:var(--ink);font-size:15px}
+.goalrow small{display:block;color:var(--muted);font-size:12.5px;margin-top:3px;line-height:1.35}
+.gbadge{flex:0 0 auto;display:inline-block;font-size:11.5px;font-weight:700;padding:3px 8px;border-radius:999px;background:var(--surface);color:var(--muted);border:1px solid var(--line)}
+.gbadge.ok{background:rgba(198,244,50,.28);color:#2F5E00;border-color:transparent}
+.gbadge.warn{background:rgba(255,190,61,.22);color:#8A5A00;border-color:transparent}
+.goalhead{display:flex;align-items:center;gap:18px;margin:6px 0 10px}
+.goalhead .gbadge{margin-top:8px}
+.emojis{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;margin:4px 0 6px}
+.emojis button{height:44px;border-radius:14px;border:1px solid var(--line);background:var(--surface);font-size:22px;cursor:pointer}
+.emojis button.on{border-color:var(--ink);box-shadow:0 0 0 1.5px var(--ink) inset}
+.pkrow{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.toggle.three button{flex:1;font-size:14px;padding-left:6px;padding-right:6px;white-space:nowrap}
+@media (min-width:1024px){.goallist{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:12px}}
+[data-theme="dark"] .gbadge.ok{background:rgba(198,244,50,.18);color:#C6F432}
+[data-theme="dark"] .gbadge.warn{background:rgba(255,190,61,.18);color:#FFBE3D}
 </style>
 </head>
 <body><div id="blobs" aria-hidden="true"><i class="b1"></i><i class="b2"></i><i class="b3"></i><i class="b4"></i><i class="b5"></i></div>
@@ -2004,7 +2027,7 @@ async function refreshIfChanged() {
 }
 
 /* App updates: when a new version is on egom.ng, switch to it the next time you come back to the app */
-const BUILD = "e4dfd893dee7";
+const BUILD = "6a8370542857";
 let updateWaiting = false;
 async function checkForUpdate() {
   if (demo || BUILD.startsWith("__") || !location.pathname.startsWith("/app")) return;
@@ -2806,6 +2829,7 @@ function renderAccounts() {
       <p class="ghsub">${known.length ? `Across ${known.length} account${known.length > 1 ? "s" : ""} with a balance set` : "Set a balance on an account to see your total"}</p>
       <button type="button" class="heromove" id="heroMove">${icon("swap")}Move between accounts</button>
     </section>
+    ${goalsHTML()}
     <div class="ghead"><h3>Accounts</h3><button type="button" class="linkbtn" id="accAdd">+ Add account</button></div>
     ${petty ? `<button type="button" class="pettyrow" id="pettyTop"><span class="accmono" style="background:${accColor(petty)}">${icon("cash")}</span><span class="accmid"><b>Top up ${esc(petty)}</b><small>Move money from a bank into the cash box</small></span>${icon("chev")}</button>`
       : `<button type="button" class="pettyrow" id="pettyAdd"><span class="accmono pettyic">${icon("cash")}</span><span class="accmid"><b>Add petty cash</b><small>Track the cash box for small daily spending</small></span>${icon("plus")}</button>`}
@@ -2816,6 +2840,7 @@ function renderAccounts() {
         <span class="accbal">${v === null ? `<em>Set balance</em>` : (v < 0 ? "−" : "") + money(Math.abs(v))}</span></button>`; }).join("")}</div>`
       : `<div class="gcard"><p class="gempty">No accounts yet. Add your bank or wallet, or forward a receipt and Egom will pick it up.</p></div>`}
     <p class="fine" style="text-align:center;margin:4px 0 0">Balances follow your receipts. Moved money between your own accounts or took out cash? <button type="button" class="linkbtn inl" id="accMove">Note it here</button> so the balances stay right.</p>`;
+  wireGoals();
   $("accMove").onclick = () => openMove("transfer");
   $("heroMove").onclick = () => openMove("transfer");
   $("view").querySelectorAll("[data-acc]").forEach((b) => b.onclick = () => openAccount(b.dataset.acc));
@@ -2948,6 +2973,230 @@ function nextSaveDate(a) {
   const [y, m, d] = last.split("-").map(Number), sd = Number(a.auto.start.split("-")[2]);
   const nx = a.auto.every === "day" ? new Date(Date.UTC(y, m - 1, d + 1)) : a.auto.every === "month" ? new Date(Date.UTC(y, m, Math.min(sd, new Date(Date.UTC(y, m + 1, 0)).getUTCDate()))) : new Date(Date.UTC(y, m - 1, d + 7));
   const s = nx.toISOString().slice(0, 10); return s > today ? s : today;
+}
+/* ---- Savings goals ----
+   A goal is a target on a savings account (a "pot"): { id, name, emoji, target, by, account, created }.
+   Progress is that account's balance. How you save is the pot's auto-save rule (a fixed amount on a schedule,
+   or a share of each payment from another account), or your own moves into it. Egom never holds money:
+   it follows what your bank does. Goals live in home_prefs.goals[ledger], next to the accounts. */
+const GOAL_EMOJI = ["🎯", "💻", "✈️", "🏠", "🚗", "💍", "🎓", "📱", "🛋️", "☀️", "🩺", "🎁"];
+const savedGoals = () => { const g = (homePrefs().goals || {})[ledger]; return Array.isArray(g) ? g : []; };
+async function saveGoals(list, accounts) {
+  const hp = homePrefs(), next = { ...hp, goals: { ...(hp.goals || {}), [ledger]: list } };
+  if (accounts) next.accounts = { ...(hp.accounts || {}), [ledger]: accounts };
+  await saveHomePrefs(next);
+}
+const longDay = (d) => d ? new Date(d + "T12:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "";
+function addPeriods(start, every, k) {
+  const [y, m, d] = start.split("-").map(Number);
+  const dt = every === "day" ? new Date(Date.UTC(y, m - 1, d + k))
+    : every === "month" ? new Date(Date.UTC(y, m - 1 + k, Math.min(d, new Date(Date.UTC(y, m + k, 0)).getUTCDate())))
+    : new Date(Date.UTC(y, m - 1, d + 7 * k));
+  return dt.toISOString().slice(0, 10);
+}
+function goalState(g) {
+  const pot = bankKey(g.account), bal = accountBalance(pot);
+  const saved = Math.max(0, bal ?? 0), target = Number(g.target) || 0;
+  const left = Math.max(0, target - saved), pct = target ? Math.min(100, Math.floor(saved / target * 100)) : 0;
+  const rule = autoOf(pot);
+  // when it is done at the pace the plan saves
+  let eta = null;
+  if (!left) eta = "done";
+  else if (rule && isFixed(rule)) eta = addPeriods(nextSaveDate(rule), rule.auto.every, Math.ceil(left / Number(rule.auto.amount)) - 1);
+  else if (rule) {
+    const days = Math.max(7, (Date.now() - new Date(rule.auto.since).getTime()) / 864e5), perDay = savedSoFar(rule) / days;
+    if (perDay > 0) eta = new Date(Date.now() + left / perDay * 864e5).toISOString().slice(0, 10);
+  }
+  // what it takes to finish by the date
+  let need = null;
+  if (g.by && left) {
+    const days = (new Date(g.by + "T23:59:59").getTime() - Date.now()) / 864e5;
+    need = days > 0 ? { week: Math.ceil(left / Math.max(1, days / 7) / 100) * 100, month: Math.ceil(left / Math.max(1, days / 30.44) / 100) * 100 } : { late: true };
+  }
+  const onTrack = !left ? true : g.by ? (eta && eta !== "done" ? eta <= g.by : false) : null;
+  return { pot, saved, target, left, pct, rule, eta, need, onTrack };
+}
+const planText = (rule) => !rule ? "" : isFixed(rule) ? `${money(Number(rule.auto.amount))} every ${EVERY[rule.auto.every] || "week"} from ${rule.auto.from}` : `${rule.auto.pct}% of each ${rule.auto.from} payment`;
+function goalLine(s) {
+  if (!s.left) return "Goal reached 🎉";
+  const when = s.eta && s.eta !== "done" ? ` · done by ${longDay(s.eta)}` : "";
+  return s.rule ? planText(s.rule) + when : "No plan yet · you add money yourself";
+}
+function goalBadge(g, s) {
+  if (!s.left) return `<span class="gbadge ok">Done</span>`;
+  if (s.onTrack === true) return `<span class="gbadge ok">On track</span>`;
+  if (s.onTrack === false) return `<span class="gbadge warn">${s.need && s.need.late ? "Date passed" : "Behind"}</span>`;
+  return "";
+}
+function goalsHTML() {
+  const goals = savedGoals();
+  return `<div class="ghead"><h3>Goals</h3>${goals.length ? `<button type="button" class="linkbtn" id="goalAdd">+ New goal</button>` : ""}</div>
+    ${goals.length ? `<div class="goallist">${goals.map((g) => { const s = goalState(g); return `
+      <button class="goalrow" type="button" data-goal="${esc(g.id)}">
+        ${bigRing(s.pct, 56, "var(--line)", s.left ? "var(--ink)" : "#3E7A00", esc(g.emoji || "🎯"), "var(--ink)")}
+        <span class="accmid"><span class="goaltop"><b>${esc(g.name)}</b>${goalBadge(g, s)}</span>
+          <span class="goalamt"><b>${money(s.saved)}</b> of ${money(s.target)}</span>
+          <small>${esc(goalLine(s))}</small></span></button>`; }).join("")}</div>`
+      : `<button type="button" class="pettyrow" id="goalAdd"><span class="accmono pettyic">🎯</span><span class="accmid"><b>Saving for something?</b><small>Set a goal, pick where the money sits and how you'll save. Egom keeps count.</small></span>${icon("plus")}</button>`}`;
+}
+function wireGoals() {
+  if ($("goalAdd")) $("goalAdd").onclick = () => openGoalForm();
+  $("view").querySelectorAll("[data-goal]").forEach((b) => b.onclick = () => openGoal(b.dataset.goal));
+}
+function openGoal(id) {
+  const g = savedGoals().find((x) => x.id === id); if (!g) return;
+  const s = goalState(g);
+  const close = sheet("gl", `${esc(g.emoji || "🎯")} ${esc(g.name)}`, `
+    <div class="goalhead">${bigRing(s.pct, 112, "var(--line)", s.left ? "var(--ink)" : "#3E7A00", s.pct + "%", "var(--ink)")}
+      <div><p class="gs" style="margin:0">Saved so far</p><p class="gamt">${money(s.saved)}</p>
+        <p class="gs" style="margin:2px 0 0">of ${money(s.target)}${s.left ? ` · ${money(s.left)} to go` : ""}</p>${goalBadge(g, s)}</div></div>
+    ${g.by ? `<p class="fine">${s.left ? `Target date ${longDay(g.by)}. ` : ""}${s.left && s.need && !s.need.late ? `To make it, save about <b>${money(s.need.week)} a week</b> or <b>${money(s.need.month)} a month</b>.` : s.left && s.need && s.need.late ? "The date has passed. Pick a new one under Edit goal." : ""}</p>` : ""}
+    <label>How you're saving</label>
+    ${s.rule ? `<div class="autobox">${icon("swap")}<span><b>${esc(planText(s.rule))}</b><small>Into ${esc(s.pot)}${s.eta && s.eta !== "done" ? ` · at this pace, done by ${esc(longDay(s.eta))}` : ""}</small></span><button class="linkbtn" id="glPlan" type="button">Change</button></div>`
+      : `<div class="autobox">${icon("swap")}<span><b>You add money yourself</b><small>The money sits in ${esc(s.pot)}. Set a plan and Egom counts each save for you.</small></span><button class="linkbtn" id="glPlan" type="button">Set a plan</button></div>`}
+    <button class="btn" id="glAdd" style="width:100%;margin:10px 0 4px">${icon("plus")}Note money added to ${esc(s.pot)}</button>
+    <div style="display:flex;gap:8px"><button class="btn ghost" id="glEdit" style="flex:1">Edit goal</button><button class="btn ghost" id="glDel" style="flex:1">Remove goal</button></div>
+    <p class="fine" style="text-align:center">Egom only keeps count. Your money stays in your bank.</p>`);
+  $("glPlan").onclick = () => { close(); s.rule ? openAutoSave(s.rule.auto.from, s.rule) : openGoalPlan(g); };
+  $("glAdd").onclick = () => { close(); openMove("transfer", "", s.pot); };
+  $("glEdit").onclick = () => { close(); openGoalForm(g); };
+  $("glDel").onclick = async () => {
+    const b = $("glDel"); if (b.dataset.armed !== "1") { b.dataset.armed = "1"; b.textContent = "Tap again to remove"; return; }
+    close(); await saveGoals(savedGoals().filter((x) => x.id !== g.id)); render(); toast(`Goal removed. ${s.pot} and its money stay.`);
+  };
+}
+// The "how will you save" fields, shared by the new-goal form and the plan sheet
+function planFields(pot, from) {
+  const srcs = accountNames().filter((n) => n !== pot && !autoOf(n));
+  const tomorrow = new Date(Date.now() + 864e5).toISOString().slice(0, 10);
+  return `<div class="toggle wide three" role="group" aria-label="How you'll save">
+      <button type="button" data-pk="self">Myself</button><button type="button" data-pk="fixed" class="on">Fixed amount</button><button type="button" data-pk="pct">% of spend</button></div>
+    <div id="pkSelf" class="hidden"><p class="fine">You move money in when you can. Note it here so the goal stays right.</p></div>
+    <div id="pkFrom"><label for="pkSrc">From</label>
+      <select id="pkSrc">${(srcs.length ? srcs : ["Cash"]).map((n) => `<option ${n === from ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></div>
+    <div id="pkFixed"><div class="pkrow"><div><label for="pkAmt">Amount</label><div class="budwrap"><span>₦</span><input id="pkAmt" inputmode="decimal" placeholder="e.g. 20,000"></div></div>
+      <div><label for="pkEvery">Every</label><select id="pkEvery"><option value="day">Day</option><option value="week" selected>Week</option><option value="month">Month</option></select></div></div>
+      <label for="pkStart">First save</label><input id="pkStart" type="date" value="${tomorrow}" min="${new Date().toISOString().slice(0, 10)}"></div>
+    <div id="pkPct" class="hidden"><label for="pkPctIn">Share of each payment</label><div class="budwrap"><input id="pkPctIn" inputmode="decimal" placeholder="e.g. 5"><span>%</span></div>
+      <p class="fine">Like Spend &amp; Save: each time you pay from that account, this share goes to the goal.</p></div>
+    <p class="fine" id="pkHint"></p>`;
+}
+function wirePlan(getNeed) {
+  let pk = "fixed";
+  const show = () => {
+    document.querySelectorAll("[data-pk]").forEach((b) => b.classList.toggle("on", b.dataset.pk === pk));
+    $("pkSelf").classList.toggle("hidden", pk !== "self"); $("pkFrom").classList.toggle("hidden", pk === "self");
+    $("pkFixed").classList.toggle("hidden", pk !== "fixed"); $("pkPct").classList.toggle("hidden", pk !== "pct");
+    hint();
+  };
+  const hint = () => {
+    const n = getNeed(), h = $("pkHint"); if (!h) return;
+    if (pk !== "fixed" || !n || n.late) { h.innerHTML = ""; return; }
+    const ev = $("pkEvery").value, want = ev === "month" ? n.month : ev === "day" ? Math.ceil(n.week / 7 / 100) * 100 : n.week;
+    h.innerHTML = `To hit your date: about <b>${money(want)}</b> a ${ev}. <button type="button" class="linkbtn inl" id="pkUse">Use this</button>`;
+    $("pkUse").onclick = () => { $("pkAmt").value = Math.round(want).toLocaleString("en-NG"); };
+  };
+  document.querySelectorAll("[data-pk]").forEach((b) => b.onclick = () => { pk = b.dataset.pk; show(); });
+  $("pkEvery").onchange = hint;
+  show();
+  return { kind: () => pk, refresh: hint };
+}
+function readPlan(kind) {
+  const now = new Date().toISOString();
+  if (kind === "self") return { rule: null };
+  const from = $("pkSrc").value;
+  if (kind === "pct") {
+    const pct = parseFloat(($("pkPctIn").value || "").replace(",", "."));
+    if (!(pct > 0 && pct <= 100)) return { err: "Type the percentage, for example 5" };
+    return { rule: { from, kind: "pct", pct, since: now } };
+  }
+  const amount = parseAmount($("pkAmt").value), start = $("pkStart").value;
+  if (!(amount > 0)) return { err: "Type how much you'll save each time" };
+  if (!start) return { err: "Pick the first save date" };
+  return { rule: { from, kind: "fixed", amount, every: $("pkEvery").value, start, since: now } };
+}
+// Turn a plan on for a pot: freeze both balances first so the past never changes
+function withRule(list, pot, rule) {
+  const freeze = (a) => ({ ...a, balance: accountBalance(bankKey(a.name)) ?? (Number(a.balance) || 0), as_of: new Date().toISOString() });
+  return list.map((a) => bankKey(a.name) === pot ? { ...freeze(a), auto: rule } : bankKey(a.name) === rule.from ? freeze(a) : a);
+}
+function openGoalPlan(g) {
+  const s = goalState(g);
+  const close = sheet("gp", "How you'll save", `<p class="fine" style="margin-top:0">For ${esc(g.name)}, into ${esc(s.pot)}.</p>${planFields(s.pot, "")}
+    <button class="btn primary" id="gpSave" style="width:100%;margin-top:14px">Save plan</button>`);
+  const p = wirePlan(() => s.need);
+  $("gpSave").onclick = async () => {
+    const r = readPlan(p.kind()); if (r.err) return toast(r.err);
+    if (!r.rule) { close(); return; }
+    close(); await saveAccounts(withRule(savedAccounts(), s.pot, r.rule)); render(); toast(`Plan set: ${planText({ auto: r.rule })}`);
+  };
+}
+function openGoalForm(g = null) {
+  const names = accountNames(), free = names.filter((n) => !savedGoals().some((x) => bankKey(x.account) === n && (!g || x.id !== g.id)));
+  let emoji = g ? g.emoji || "🎯" : "🎯";
+  const close = sheet("gf", g ? "Edit goal" : "New goal", `
+    <div class="emojis" role="group" aria-label="Icon">${GOAL_EMOJI.map((e) => `<button type="button" data-em="${e}" class="${e === emoji ? "on" : ""}" aria-label="${e}">${e}</button>`).join("")}</div>
+    <label for="gfName">What are you saving for?</label><input id="gfName" placeholder="e.g. New laptop, Rent, Trip to Ghana" value="${esc(g ? g.name : "")}" autocomplete="off">
+    <div class="pkrow"><div><label for="gfTarget">Target</label><div class="budwrap"><span>₦</span><input id="gfTarget" inputmode="decimal" placeholder="e.g. 800,000" value="${g ? Number(g.target).toLocaleString("en-NG") : ""}"></div></div>
+      <div><label for="gfBy">By (optional)</label><input id="gfBy" type="date" value="${esc(g && g.by || "")}" min="${new Date().toISOString().slice(0, 10)}"></div></div>
+    ${g ? "" : `<label for="gfWhere">Where the money sits</label>
+      <select id="gfWhere"><option value="__new">A new savings pot</option>${free.map((n) => `<option value="${esc(n)}">${esc(n)}${autoOf(n) ? " · has auto-save" : ""}</option>`).join("")}</select>
+      <div id="gfNewBox"><div class="pkrow"><div><label for="gfPot">Pot name</label><input id="gfPot" placeholder="e.g. Laptop savings" autocomplete="off"></div>
+        <div><label for="gfHave">Already saved</label><div class="budwrap"><span>₦</span><input id="gfHave" inputmode="decimal" placeholder="0"></div></div></div>
+        <p class="fine">Use the name of the savings wallet in your bank app, like OPay Target Savings or PiggyVest.</p></div>
+      <div id="gfPlanBox"><label style="margin-top:14px">How you'll save</label>${planFields("", names.find((n) => !/savings|save|piggy|cash/i.test(n)) || "")}</div>
+      <div id="gfHasPlan" class="hidden"></div>`}
+    <button class="btn primary" id="gfSave" style="width:100%;margin-top:14px">${g ? "Save changes" : "Create goal"}</button>`);
+  document.querySelectorAll("[data-em]").forEach((b) => b.onclick = () => { emoji = b.dataset.em; document.querySelectorAll("[data-em]").forEach((x) => x.classList.toggle("on", x === b)); });
+  const need = () => {
+    const t = parseAmount($("gfTarget").value) || 0, by = $("gfBy").value;
+    const where = $("gfWhere") ? $("gfWhere").value : g.account;
+    const have = where === "__new" ? (parseAmount(($("gfHave") || {}).value || "") || 0) : Math.max(0, accountBalance(bankKey(where)) ?? 0);
+    const left = t - have, days = by ? (new Date(by + "T23:59:59").getTime() - Date.now()) / 864e5 : 0;
+    return t && by && left > 0 && days > 0 ? { week: Math.ceil(left / Math.max(1, days / 7) / 100) * 100, month: Math.ceil(left / Math.max(1, days / 30.44) / 100) * 100 } : null;
+  };
+  let plan = null;
+  if (!g) {
+    plan = wirePlan(need);
+    const where = () => {
+      const w = $("gfWhere").value, rule = w !== "__new" && autoOf(w);
+      $("gfNewBox").classList.toggle("hidden", w !== "__new");
+      $("gfPlanBox").classList.toggle("hidden", !!rule);
+      $("gfHasPlan").classList.toggle("hidden", !rule);
+      if (rule) $("gfHasPlan").innerHTML = `<div class="autobox" style="margin-top:12px">${icon("swap")}<span><b>${esc(planText(rule))}</b><small>${esc(w)} already saves on its own. The goal follows it.</small></span></div>`;
+      else plan.refresh();
+    };
+    $("gfWhere").onchange = where;
+    ["gfTarget", "gfBy", "gfHave"].forEach((id) => { if ($(id)) $(id).oninput = () => plan.refresh(); });
+    $("gfName").oninput = () => { const p = $("gfPot"); if (p && !p.dataset.touched) p.placeholder = ($("gfName").value.trim() || "Goal") + " savings"; };
+    $("gfPot").oninput = () => { $("gfPot").dataset.touched = "1"; };
+    where();
+  }
+  $("gfSave").onclick = async () => {
+    const name = $("gfName").value.replace(/\s+/g, " ").trim(), target = parseAmount($("gfTarget").value), by = $("gfBy").value || null;
+    if (!name) return toast("Name your goal");
+    if (!(target > 0)) return toast("Type the target amount");
+    if (g) {
+      close(); await saveGoals(savedGoals().map((x) => x.id === g.id ? { ...x, name, emoji, target, by } : x)); render(); return toast("Goal updated");
+    }
+    let accounts = savedAccounts(), pot;
+    if ($("gfWhere").value === "__new") {
+      pot = bankKey(($("gfPot").value.trim() || name + " savings").replace(/\s+/g, " "));
+      if (accountNames().includes(pot)) return toast(`${pot} already exists. Pick it under “Where the money sits”.`);
+      const raw = ($("gfHave").value || "").trim(), have = raw ? parseAmount(raw) : 0;
+      if (raw && !(have >= 0)) return toast("Type what's already saved as a number");
+      accounts = [...accounts, { name: pot, balance: have || 0, as_of: new Date().toISOString() }];
+    } else {
+      pot = $("gfWhere").value;
+      if (!accounts.some((a) => bankKey(a.name) === pot)) accounts = [...accounts, { name: pot, balance: 0, as_of: new Date().toISOString() }];
+    }
+    if (!autoOf(pot) && plan) {
+      const r = readPlan(plan.kind()); if (r.err) return toast(r.err);
+      if (r.rule) accounts = withRule(accounts, pot, r.rule);
+    }
+    const goal = { id: "g" + Date.now().toString(36), name, emoji, target, by, account: pot, created: new Date().toISOString() };
+    close(); await saveGoals([...savedGoals(), goal], accounts); render(); toast(`${emoji} ${name}: goal set`);
+  };
 }
 // Who paid: the name read from the receipt, else the note you added ("Mr Jude"), else Unknown
 const payerOf = (r) => (r.counterparty || "").trim() || (r.note || "").split(";")[0].trim().slice(0, 40) || "Unknown";
@@ -3203,11 +3452,14 @@ const BOT_DISPLAY = fmtPhone(BOT_NUMBER);
 const waLink = (code) => `https://wa.me/${BOT_NUMBER}?text=${encodeURIComponent("LINK " + code)}`;
 const DEMO_PROFILE = { user_id: "demo", email: "you@example.com", full_name: "Ada Obi", has_business: true, business_name: "Bright Homes Ltd", business_preset: "building", whatsapp: "2348012345678", onboarded: true,
   home_prefs: { accounts: {
-    personal: [{ name: "Kuda", balance: 310000, as_of: "2000-01-01T00:00:00Z" }, { name: "GTBank", balance: 540000, as_of: "2000-01-01T00:00:00Z" }, { name: "OPay", balance: 185000, as_of: "2000-01-01T00:00:00Z" },
+    personal: [{ name: "Kuda", balance: 310000, as_of: "2000-01-01T00:00:00Z" }, { name: "GTBank", balance: 540000, as_of: "2000-01-01T00:00:00Z" }, { name: "OPay", balance: 185000, as_of: "2000-01-01T00:00:00Z" }, { name: "Kuda Vault", balance: 140000, as_of: "2000-01-01T00:00:00Z" },
       { name: "OPay Savings", balance: 60000, as_of: "2000-01-01T00:00:00Z", auto: { from: "OPay", kind: "fixed", amount: 20000, every: "week", start: new Date(Date.now() - 20 * 864e5).toISOString().slice(0, 10), since: new Date(Date.now() - 21 * 864e5).toISOString() } }],
     business: [{ name: "Moniepoint", balance: 4200000, as_of: "2000-01-01T00:00:00Z" }, { name: "Access", balance: 1350000, as_of: "2000-01-01T00:00:00Z" }, { name: "OPay", balance: 640000, as_of: "2000-01-01T00:00:00Z" },
       { name: "Moniepoint Spend & Save", balance: 35000, as_of: "2000-01-01T00:00:00Z", auto: { from: "Moniepoint", kind: "pct", pct: 5, since: new Date(new Date().getFullYear(), new Date().getMonth() - 1, 1).toISOString() } }],
-  } } };
+  },
+  goals: { personal: [
+    { id: "gdemo1", name: "New laptop", emoji: "💻", target: 800000, by: new Date(Date.now() + 260 * 864e5).toISOString().slice(0, 10), account: "OPay Savings", created: "2000-01-01T00:00:00Z" },
+    { id: "gdemo2", name: "December in the village", emoji: "🎁", target: 250000, by: new Date(new Date().getFullYear(), 11, 20).toISOString().slice(0, 10), account: "Kuda Vault", created: "2000-01-01T00:00:00Z" }] } } };
 let authEmail = "", resendAt = 0, resendTimer = null, onboardDraft = {}, linkPoll = null;
 
 function showAuth(html) {
