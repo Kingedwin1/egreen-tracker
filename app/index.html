@@ -2065,7 +2065,7 @@ async function refreshIfChanged() {
 }
 
 /* App updates: when a new version is on egom.ng, switch to it the next time you come back to the app */
-const BUILD = "eb94610b2aab";
+const BUILD = "563e73894a7f";
 let updateWaiting = false;
 async function checkForUpdate() {
   if (demo || BUILD.startsWith("__") || !location.pathname.startsWith("/app")) return;
@@ -2322,6 +2322,7 @@ function render() {
   if (!$("sideBrand").innerHTML) $("sideBrand").innerHTML = logoHTML(26);
   $("view").dataset.tab = tab;
   $("ledgerSeg").classList.toggle("hidden", !hasBiz() && !teams.length);
+  if (!hasBiz() && !teams.length) $("ledgerSeg").innerHTML = "";
   if (hasBiz() || teams.length) {
     const segs = [...Object.entries(LEDGERS()).map(([k, v]) => [k, k === "business" ? shortBiz(v) : k === "all" ? "Personal" : v, k === "business" ? "briefcase" : "person"]),
       ...teams.map((x) => ["team:" + x.business_id, shortBiz(x.business), "people"])];
@@ -2335,6 +2336,8 @@ function render() {
   { const [y0, m0] = ym.split("-").map(Number); $("monthLbl").textContent = new Date(y0, m0 - 1, 1).toLocaleDateString("en-GB", { month: y0 === now.getFullYear() ? "long" : "short" }) + (y0 !== now.getFullYear() ? " " + y0 : ""); }
   // Business side: its own app (business.js), loaded the first time someone opens it
   if (hasBiz() && ledger === "business") {
+    // Opened straight onto Business from the saved copy, before the connection is ready: wait for it (load() renders again)
+    if (!sb && !demo) { $("view").innerHTML = `<div class="bz-empty" style="padding:40px 16px;text-align:center;color:var(--muted)">Opening your business books…</div>`; return; }
     shareEgom();
     if (window.EgomBusiness) return window.EgomBusiness.render();
     $("view").innerHTML = `<div class="bz-empty" style="padding:40px 16px;text-align:center;color:var(--muted)">Opening your business books…</div>`;
