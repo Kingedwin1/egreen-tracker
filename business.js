@@ -9,6 +9,7 @@
   const NGN = new Intl.NumberFormat("en-NG", { style: "currency", currency: "NGN", maximumFractionDigits: 0 });
   const NGN2 = new Intl.NumberFormat("en-NG", { style: "currency", currency: "NGN", minimumFractionDigits: 0, maximumFractionDigits: 2 });
   const K = (kobo) => NGN.format(Math.round((Number(kobo) || 0) / 100));
+  const KS = (kobo) => (Number(kobo) < 0 ? "−" : "+") + K(Math.abs(Number(kobo) || 0));   // +₦50,000 or −₦20,000
   const K2 = (kobo) => NGN2.format((Number(kobo) || 0) / 100);
   const shortK = (kobo) => { const n = (Number(kobo) || 0) / 100, a = Math.abs(n), s = n < 0 ? "−" : "";
     if (a >= 1e6) return s + "₦" + (a / 1e6).toFixed(a >= 1e7 ? 1 : 2).replace(/\.?0+$/, "") + "m";
@@ -440,12 +441,12 @@
   function invRow(i) {
     const late = isLate(i);
     return `<button class="bz-doc" type="button" data-inv="${i.id}"><span class="bz-grow"><b>${esc(cust(i.customer_id).name)}</b>
-      <small class="${late ? "bz-late" : ""}">${esc(i.number)} · ${esc(invSub(i))}${i.recurring_id ? " · repeats" : ""}</small></span>
+      <small class="${late ? "bz-late" : ""}">${esc(i.number)}${i.subject ? " · " + esc(i.subject) : ""} · ${esc(invSub(i))}${i.recurring_id ? " · repeats" : ""}</small></span>
       <span class="bz-end"><b>${K(i.total_kobo)}</b>${pill(invStatus(i))}</span></button>`;
   }
   function quoteRow(q) {
     return `<button class="bz-doc" type="button" data-q="${q.id}"><span class="bz-grow"><b>${esc(cust(q.customer_id).name)}</b>
-      <small>${esc(q.number)} · ${niceDate(q.date)}${q.expiry_date ? " · valid to " + niceDate(q.expiry_date) : ""}</small></span>
+      <small>${esc(q.number)}${q.subject ? " · " + esc(q.subject) : ""} · ${niceDate(q.date)}${q.expiry_date ? " · valid to " + niceDate(q.expiry_date) : ""}</small></span>
       <span class="bz-end"><b>${K(q.total_kobo)}</b>${pill(quoteStatus(q))}</span></button>`;
   }
   function wireDocs() {
@@ -486,6 +487,7 @@
     const body = `
       <div class="bz-sumcard g-hero">
         <div class="bz-row"><b>${esc(c.name)}</b>${pill(st)}</div>
+        ${inv.subject ? `<p class="bz-subj">${esc(inv.subject)}</p>` : ""}
         <p class="gl">${inv.status === "paid" ? "Paid in full" : inv.status === "void" ? "Void" : inv.status === "draft" ? "Draft total" : "Still to pay"}</p>
         <p class="gbig">${K(inv.status === "draft" || inv.status === "void" || inv.status === "paid" ? inv.total_kobo : balance(inv))}</p>
         <p class="bz-sub">${inv.status === "draft" ? "Not sent yet · " : open || inv.status === "paid" ? `of ${K(inv.total_kobo)} · ` : ""}${inv.status === "paid" ? "" : "due " + niceDate(inv.due_date)}${isLate(inv) ? ` · ${daysBetween(inv.due_date, today())} days late` : ""}</p>
@@ -536,7 +538,7 @@
       ${d.discount_kobo || d.shipping_kobo || d.adjustment_kobo ? `<div class="bz-row"><span>Subtotal</span><span>${K(d.subtotal_kobo)}</span></div>` : ""}
       ${d.discount_kobo ? `<div class="bz-row"><span>Discount${d.discount_type === "percent" ? " (" + Number(d.discount_value) + "%)" : ""}</span><span>−${K(d.discount_kobo)}</span></div>` : ""}
       ${d.shipping_kobo ? `<div class="bz-row"><span>Delivery</span><span>${K(d.shipping_kobo)}</span></div>` : ""}
-      ${d.adjustment_kobo ? `<div class="bz-row"><span>Adjustment</span><span>${K(d.adjustment_kobo)}</span></div>` : ""}
+      ${d.adjustment_kobo ? `<div class="bz-row"><span>Adjustment</span><span>${KS(d.adjustment_kobo)}</span></div>` : ""}
       <div class="bz-row bz-total"><span>Total</span><span>${K(d.total_kobo)}</span></div></div>`;
   }
 
@@ -567,6 +569,7 @@
     try { ls = await lines("quote", id); } catch (e) { E().toast(e.message); }
     $("bzisheetbody").innerHTML = `
       <div class="bz-sumcard g-hero"><div class="bz-row"><b>${esc(c.name)}</b>${pill(quoteStatus(q))}</div>
+        ${q.subject ? `<p class="bz-subj">${esc(q.subject)}</p>` : ""}
         <p class="gl">Quote total</p><p class="gbig">${K(q.total_kobo)}</p>
         <p class="bz-sub">${niceDate(q.date)}${q.expiry_date ? " · valid to " + niceDate(q.expiry_date) : ""}</p></div>
       ${q.status === "invoiced" ? `<button class="bz-btn wide big" id="bzqOpen" type="button">${svg(P.doc, 20)} Open the invoice</button>`
@@ -607,7 +610,7 @@
   // A copy keeps who it's for, the items, discount, delivery and notes; it gets today's date, a new number and starts as a draft
   function cloneOf(d) {
     const c = { customer_id: d.customer_id, date: today(), discount_type: d.discount_type, discount_value: d.discount_value,
-      shipping_kobo: d.shipping_kobo, notes: d.notes || "", terms: d.terms || "", copied: true };
+      shipping_kobo: d.shipping_kobo, adjustment_kobo: d.adjustment_kobo || 0, subject: d.subject || "", notes: d.notes || "", terms: d.terms || "", copied: true };
     if (d.due_date) c.due_date = addDays(today(), daysBetween(d.date, d.due_date));
     return c;
   }
@@ -623,7 +626,7 @@
       expiry: ex.expiry_date || "",
       lines: (existingLines || []).map((l) => ({ item_id: l.item_id, name: l.name, description: l.description || "", quantity: Number(l.quantity), unit: l.unit || "", rate_kobo: Number(l.rate_kobo) })),
       discount_type: ex.discount_type || "", discount_value: ex.discount_value != null ? Number(ex.discount_value) : "",
-      shipping_kobo: ex.shipping_kobo || 0, notes: ex.notes ?? (ex.id ? "" : S.biz.default_note || ""), terms: ex.terms ?? (ex.id ? "" : S.biz.default_terms || ""),
+      shipping_kobo: ex.shipping_kobo || 0, adjustment_kobo: Number(ex.adjustment_kobo) || 0, adjSign: Number(ex.adjustment_kobo) < 0 ? -1 : 1, subject: ex.subject || "", notes: ex.notes ?? (ex.id ? "" : S.biz.default_note || ""), terms: ex.terms ?? (ex.id ? "" : S.biz.default_terms || ""),
       repeat: false, every: "monthly",
     };
     if (!st.lines.length) st.lines.push({ name: "", quantity: 1, rate_kobo: 0, unit: "", description: "" });
@@ -674,6 +677,7 @@
         <div class="bz-row bz-gap"><select id="bzeCust" class="bz-grow"><option value="">Choose a customer</option>${S.customers.filter((x) => !x.archived || x.id === st.customer_id)
           .map((x) => `<option value="${x.id}" ${x.id === st.customer_id ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select>
           <button class="bz-btn sm" id="bzeNewCust" type="button">${svg(P.plus, 15)} New</button></div>
+        <label for="bzeSubj">Title <span class="opt">optional</span></label><input id="bzeSubj" value="${esc(st.subject)}" placeholder="e.g. Solar installation, Lekki office" maxlength="120" autocomplete="off">
         <div class="bz-2col">
           <div><label for="bzeNum">${isInv ? "Invoice" : "Quote"} number</label><input id="bzeNum" value="${esc(st.number)}" placeholder="${esc(nextNumberHint(kind))}" autocomplete="off"></div>
           <div><label for="bzeDate">Date</label><input id="bzeDate" type="date" value="${st.date}"></div></div>
@@ -700,6 +704,9 @@
             <select id="bzeDt" aria-label="Discount type"><option value="">None</option><option value="percent" ${st.discount_type === "percent" ? "selected" : ""}>%</option><option value="flat" ${st.discount_type === "flat" ? "selected" : ""}>₦</option></select>
             ${st.discount_type ? `<input id="bzeDv" class="bz-short" inputmode="decimal" value="${st.discount_type === "flat" ? nairaInput(st.discount_value) : st.discount_value}" aria-label="Discount amount">` : ""}</span></div>
           <div class="bz-row bz-gap"><span>Delivery</span><div class="bz-naira bz-short"><span>₦</span><input id="bzeShip" inputmode="decimal" value="${nairaInput(st.shipping_kobo)}" placeholder="0" aria-label="Delivery charge"></div></div>
+          <div class="bz-row bz-gap"><span>Adjustment<small class="bz-adjhint">Add or take off any amount</small></span><span class="bz-row bz-gap">
+            <span class="bz-pm" role="group" aria-label="Add or take off"><button type="button" data-adj="1" aria-pressed="${st.adjSign > 0}" class="${st.adjSign > 0 ? "on" : ""}" aria-label="Add">+</button><button type="button" data-adj="-1" aria-pressed="${st.adjSign < 0}" class="${st.adjSign < 0 ? "on" : ""}" aria-label="Take off">−</button></span>
+            <div class="bz-naira bz-short"><span>₦</span><input id="bzeAdj" inputmode="decimal" value="${nairaInput(Math.abs(st.adjustment_kobo))}" placeholder="0" aria-label="Adjustment amount"></div></span></div>
           <div class="bz-row bz-total"><span>Total</span><span id="bzeTot">${K(t.total)}</span></div>
         </section>
         <label for="bzeNotes">Note to customer <span class="opt">optional</span></label><textarea id="bzeNotes" rows="2">${esc(st.notes)}</textarea>
@@ -722,6 +729,8 @@
       if (v("bzeDt") !== undefined) st.discount_type = v("bzeDt");
       if ($("bzeDv")) st.discount_value = st.discount_type === "flat" ? toKobo(v("bzeDv")) : (Number(v("bzeDv")) || 0);
       if ($("bzeShip")) st.shipping_kobo = toKobo(v("bzeShip"));
+      if ($("bzeAdj")) st.adjustment_kobo = st.adjSign * toKobo(v("bzeAdj"));
+      if (v("bzeSubj") !== undefined) st.subject = v("bzeSubj");
       document.querySelectorAll(".bz-line").forEach((row) => {
         const l = st.lines[+row.dataset.i]; if (!l) return;
         l.name = row.querySelector('[data-k="name"]').value;
@@ -745,7 +754,9 @@
       if ($("bzeRep")) $("bzeRep").onclick = () => { st.repeat = !st.repeat; repaint(); };
       $("bzeDt").onchange = () => { keep(); if (!st.discount_type) st.discount_value = ""; paint(); };
       // Typing never redraws the form (that would steal the cursor); it only updates the numbers.
-      [$("bzeDv"), $("bzeShip")].forEach((el) => el && (el.oninput = numbers));
+      [$("bzeDv"), $("bzeShip"), $("bzeAdj")].forEach((el) => el && (el.oninput = numbers));
+      document.querySelectorAll("[data-adj]").forEach((b) => b.onclick = () => { keep(); st.adjSign = +b.dataset.adj; st.adjustment_kobo = st.adjSign * Math.abs(st.adjustment_kobo);
+        document.querySelectorAll("[data-adj]").forEach((x) => { const on = +x.dataset.adj === st.adjSign; x.classList.toggle("on", on); x.setAttribute("aria-pressed", String(on)); }); numbers(); });
       document.querySelectorAll(".bz-line").forEach((row) => {
         const i = +row.dataset.i;
         row.querySelectorAll("[data-q]").forEach((b) => b.onclick = () => { keep(); const l = st.lines[i]; l.quantity = Math.max(0, Math.round((l.quantity + Number(b.dataset.q)) * 100) / 100);
@@ -777,10 +788,11 @@
       if (!st.customer_id) return E().toast("Choose who it's for");
       if (!used.length) return E().toast("Add at least one item");
       if (used.some((l) => !l.name.trim())) return E().toast("Every item needs a name");
+      if (totals({ ...st, lines: used }).total < 0) return E().toast("The total can't be below ₦0. Take off less.");
       const doc = {
         customer_id: st.customer_id, number: st.number || null, date: st.date,
         discount_type: st.discount_type || null, discount_value: st.discount_type ? st.discount_value : null,
-        shipping_kobo: st.shipping_kobo || 0, notes: st.notes || null, terms: st.terms || null,
+        shipping_kobo: st.shipping_kobo || 0, adjustment_kobo: st.adjustment_kobo || 0, subject: st.subject.trim() || null, notes: st.notes || null, terms: st.terms || null,
         lines: used.map((l) => ({ item_id: l.item_id || null, name: l.name.trim(), description: l.description || null, quantity: l.quantity, unit: l.unit || null, rate_kobo: l.rate_kobo })),
       };
       if (isInv) doc.due_date = addDays(st.date, st.payDays); else doc.expiry_date = st.expiry || null;
@@ -793,7 +805,7 @@
           const step = { monthly: 1, quarterly: 3, yearly: 12 }[st.every];
           const d = new Date(st.date + "T12:00:00"); d.setMonth(d.getMonth() + step);
           await rows(sb().from("biz_recurring").insert({ business_id: S.bizId, customer_id: st.customer_id, every: st.every, next_run: iso(d), pay_within_days: st.payDays,
-            auto_send: false, name: used[0].name, template: { lines: doc.lines, discount_type: doc.discount_type, discount_value: doc.discount_value, shipping_kobo: doc.shipping_kobo, notes: doc.notes, terms: doc.terms } }));
+            auto_send: false, name: used[0].name, template: { lines: doc.lines, subject: doc.subject, discount_type: doc.discount_type, discount_value: doc.discount_value, shipping_kobo: doc.shipping_kobo, adjustment_kobo: doc.adjustment_kobo, notes: doc.notes, terms: doc.terms } }));
         }
         dropDraft(); close();
         await loadAll();
@@ -1602,6 +1614,7 @@
         <div><small>Date</small><b>${niceDate(d.date)}</b>${d.due_date ? `<small>${isInv ? "Due" : "Valid until"}</small><b>${niceDate(d.due_date)}</b>` : ""}</div>
         ${isInv ? `<div class="bz-pdue"><small>${d.status === "paid" ? "Paid" : "Amount due"}</small><b>${K(d.status === "paid" ? d.total_kobo : bal)}</b></div>` : ""}
       </section>
+      ${d.subject ? `<h3 class="bz-psubj">${esc(d.subject)}</h3>` : ""}
       <table><thead><tr><th>Item</th><th>Qty</th><th>Price</th><th>Amount</th></tr></thead><tbody>
         ${(d.lines || []).map((l) => `<tr><td><b>${esc(l.name)}</b>${l.description ? `<br><small style="white-space:pre-line">${esc(l.description)}</small>` : ""}</td><td>${Number(l.quantity)}${l.unit ? " " + esc(l.unit) : ""}</td><td>${K2(l.rate_kobo)}</td><td>${K(l.amount_kobo)}</td></tr>`).join("")}
       </tbody></table>
@@ -1609,7 +1622,7 @@
         ${d.discount_kobo || d.shipping_kobo || d.adjustment_kobo ? `<div><span>Subtotal</span><span>${K(d.subtotal_kobo)}</span></div>` : ""}
         ${d.discount_kobo ? `<div><span>Discount</span><span>−${K(d.discount_kobo)}</span></div>` : ""}
         ${d.shipping_kobo ? `<div><span>Delivery</span><span>${K(d.shipping_kobo)}</span></div>` : ""}
-        ${d.adjustment_kobo ? `<div><span>Adjustment</span><span>${K(d.adjustment_kobo)}</span></div>` : ""}
+        ${d.adjustment_kobo ? `<div><span>Adjustment</span><span>${KS(d.adjustment_kobo)}</span></div>` : ""}
         <div class="t"><span>Total</span><span>${K(d.total_kobo)}</span></div>
         ${isInv && d.paid_kobo ? `<div><span>Paid</span><span>−${K(d.paid_kobo)}</span></div><div class="t"><span>Balance</span><span>${K(bal)}</span></div>` : ""}
       </section>
@@ -1683,7 +1696,7 @@
   }
   function printDoc(kind, d, ls) {
     const doc = { kind, number: d.number, date: d.date, due_date: kind === "invoice" ? d.due_date : d.expiry_date, status: d.status,
-      notes: d.notes, terms: d.terms, subtotal_kobo: d.subtotal_kobo, discount_kobo: d.discount_kobo, shipping_kobo: d.shipping_kobo,
+      subject: d.subject, notes: d.notes, terms: d.terms, subtotal_kobo: d.subtotal_kobo, discount_kobo: d.discount_kobo, shipping_kobo: d.shipping_kobo,
       adjustment_kobo: d.adjustment_kobo, total_kobo: d.total_kobo, paid_kobo: d.paid_kobo || 0, business: S.biz, customer: cust(d.customer_id), lines: ls };
     showPrint(doc, true);
   }
@@ -1931,6 +1944,11 @@
 .bz-sheet.tall{max-height:94vh}
 .bz-sheet h4{font-family:var(--display);letter-spacing:-.01em}
 .bz-sh{margin-bottom:4px}
+.bz-subj{margin:4px 0 0;font-size:14px;opacity:.85}
+.bz-adjhint{display:block;font-size:11px;color:var(--muted)}
+.bz-pm{display:inline-flex;border:1px solid var(--line);border-radius:12px;overflow:hidden;flex:0 0 auto}
+.bz-pm button{width:38px;height:40px;border:0;background:var(--bg);color:var(--ink);font:inherit;font-size:20px;font-weight:700;cursor:pointer}
+.bz-pm button.on{background:var(--accent);color:#111}
 .bg.bz-pagebg{align-items:stretch;background:var(--bg);padding:0!important}
 .sheet.bz-page{max-width:none!important;width:100%;height:100%;height:100dvh;max-height:none!important;border-radius:0!important;border:0;box-shadow:none!important;padding:0 16px calc(env(safe-area-inset-bottom) + 18px);overscroll-behavior:contain}
 .bz-pagehead{position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:10px;margin:0 -16px;padding:calc(env(safe-area-inset-top) + 10px) 16px 10px;background:var(--surface);border-bottom:1px solid var(--line)}
@@ -2049,6 +2067,7 @@ body.bz-printing.bz-shared>*:not(#bzPrint):not(#sheetRoot){display:none!importan
 .bz-pbrand{display:flex;flex-direction:column;gap:12px}.bz-plogo{max-height:64px;max-width:220px;object-fit:contain;align-self:flex-start}
 .bz-paper h1{margin:0;font-family:"Space Grotesk",Inter,sans-serif;font-size:24px;letter-spacing:-.02em}
 .bz-paper header p{margin:6px 0 0;color:#4A5058;max-width:380px}
+.bz-psubj{margin:18px 0 0;font-size:16px;font-weight:700}
 .bz-ptitle{text-align:right}.bz-ptitle h2{margin:0;font-family:"Space Grotesk",Inter,sans-serif;font-size:22px;text-transform:uppercase;letter-spacing:.06em}.bz-ptitle p{margin:4px 0 0;font-weight:700}
 .bz-pmeta{display:grid;grid-template-columns:1.4fr 1fr 1fr;gap:16px;padding:20px 0}
 .bz-pmeta small{display:block;color:#5F6368;font-size:11px;text-transform:uppercase;letter-spacing:.08em;margin-top:6px}
