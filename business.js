@@ -504,7 +504,7 @@
         ${owner && inv.status !== "void" && inv.status !== "draft" && !inv.paid_kobo ? `<button type="button" role="menuitem" class="danger" id="bziVoid">${svg(P.x)}<span>Void invoice</span></button>` : ""}</div></div>
       </div>
       <section class="bz-panel"><h5 class="bz-h5">What it's for</h5>
-        ${ls.map((l) => `<div class="bz-li"><span class="bz-grow"><b>${esc(l.name)}</b><small>${esc(l.description ? l.description + " · " : "")}${Number(l.quantity)}${l.unit ? " " + esc(l.unit) : ""} × ${K2(l.rate_kobo)}</small></span><b>${K(l.amount_kobo)}</b></div>`).join("")}
+        ${ls.map((l) => `<div class="bz-li"><span class="bz-grow"><b>${esc(l.name)}</b><small style="white-space:pre-line">${esc(l.description ? l.description + " · " : "")}${Number(l.quantity)}${l.unit ? " " + esc(l.unit) : ""} × ${K2(l.rate_kobo)}</small></span><b>${K(l.amount_kobo)}</b></div>`).join("")}
         ${totalsBlock(inv)}
       </section>
       <section class="bz-panel"><h5 class="bz-h5">History</h5>
@@ -628,7 +628,45 @@
     };
     if (!st.lines.length) st.lines.push({ name: "", quantity: 1, rate_kobo: 0, unit: "", description: "" });
     const title = (ex.id ? "Edit " : ex.copied ? "Copy of " : "New ") + (isInv ? "invoice" : "quote");
-    const close = sheet("bze", title, `<div id="bzeBody"></div>`, null, true);
+    // Full page, with what you type kept on this phone until you save, so nothing is lost if the app is closed or reloaded
+    const draftKey = `egom.biz.draft.${S.bizId}.${kind}.${ex.id || "new"}`;
+    const plainNew = !ex.id && !ex.copied && !preset;
+    const snap = () => JSON.stringify(st);
+    const base = snap();
+    let start = base;
+    if (ex.id || plainNew) {
+      try {
+        const d = JSON.parse(localStorage.getItem(draftKey) || "null");
+        if (d && d.base === base && d.st && Date.now() - d.at < 14 * 864e5 && JSON.stringify(d.st) !== base) { Object.assign(st, d.st); setTimeout(() => E().toast("Picked up where you left off"), 300); }
+      } catch (e) { /* no saved draft */ }
+    }
+    const keepDraft = () => { if (!(ex.id || plainNew)) return; try { keep(); const now = snap(); if (now === base) localStorage.removeItem(draftKey); else localStorage.setItem(draftKey, JSON.stringify({ base, st, at: Date.now() })); } catch (e) { /* private mode */ } };
+    const dropDraft = () => { try { localStorage.removeItem(draftKey); } catch (e) { /* private mode */ } };
+    let finished = false;
+    const leaveEditor = () => {   // Back button, or the phone's back gesture
+      if (finished || !$("bzeBody")) return;
+      keep();
+      if (snap() === start) { finish(); return; }
+      confirmBox("Discard changes?", `What you've typed on this ${isInv ? "invoice" : "quote"} will be lost.`, "Discard", async () => { dropDraft(); finish(); });
+    };
+    const onPop = () => {
+      if (finished) return;
+      if (!$("sheetRoot").innerHTML) { finished = true; window.removeEventListener("popstate", onPop); return; }
+      history.pushState({ bzEditor: 1 }, "");   // stay in the editor; Back closes whatever is on top first
+      if ($("bzeBody")) leaveEditor();
+      else if ($("bzkNo")) $("bzkNo").click();
+      else { const x = $("sheetRoot").querySelector(".bz-sh .btn"); if (x) x.click(); }
+    };
+    const finish = () => {
+      if (finished) return; finished = true;
+      window.removeEventListener("popstate", onPop);
+      $("sheetRoot").innerHTML = "";
+      if (history.state && history.state.bzEditor) history.back();
+    };
+    sheet("bze", title, `<div id="bzeBody"></div>`, null, "page", leaveEditor);
+    const close = finish;
+    history.pushState({ bzEditor: 1 }, ""); window.addEventListener("popstate", onPop);
+    $("bzeBody").addEventListener("input", keepDraft); $("bzeBody").addEventListener("change", keepDraft); $("bzeBody").addEventListener("click", () => setTimeout(keepDraft, 0));
     const paint = () => {
       const t = totals(st), c = S.customers.find((x) => x.id === st.customer_id);
       $("bzeBody").innerHTML = `
@@ -651,7 +689,7 @@
             <div class="bz-step" role="group" aria-label="Quantity"><button type="button" data-q="-1" aria-label="Less">${svg(P.minus, 16)}</button><input data-k="quantity" inputmode="decimal" value="${l.quantity}" aria-label="Quantity"><button type="button" data-q="1" aria-label="More">${svg(P.plus, 16)}</button></div>
             <span class="bz-x">×</span><div class="bz-naira bz-grow"><span>₦</span><input data-k="rate" inputmode="decimal" value="${nairaInput(l.rate_kobo)}" placeholder="Price" aria-label="Price each"></div>
           </div>
-          <div class="bz-row"><input class="bz-desc bz-grow" data-k="description" value="${esc(l.description || "")}" placeholder="Details (optional)" aria-label="Item ${i + 1} details"><b class="bz-amt" data-amt="${i}">${K(Math.round((Number(l.quantity) || 0) * (l.rate_kobo || 0)))}</b></div>
+          <div class="bz-row"><textarea class="bz-desc bz-grow" data-k="description" rows="1" placeholder="Details (optional)" aria-label="Item ${i + 1} details">${esc(l.description || "")}</textarea><b class="bz-amt" data-amt="${i}">${K(Math.round((Number(l.quantity) || 0) * (l.rate_kobo || 0)))}</b></div>
         </div>`).join("")}
         <datalist id="bzeItems">${S.items.map((it) => `<option value="${esc(it.name)}">`).join("")}</datalist>
         <button class="bz-dashed" id="bzeAdd" type="button">${svg(P.plus, 16)} Add an item</button>
@@ -712,6 +750,8 @@
         const i = +row.dataset.i;
         row.querySelectorAll("[data-q]").forEach((b) => b.onclick = () => { keep(); const l = st.lines[i]; l.quantity = Math.max(0, Math.round((l.quantity + Number(b.dataset.q)) * 100) / 100);
           row.querySelector('[data-k="quantity"]').value = l.quantity; numbers(); });
+        const dsc = row.querySelector('[data-k="description"]'), fit = () => { dsc.style.height = "auto"; dsc.style.height = dsc.scrollHeight + 2 + "px"; };
+        dsc.oninput = fit; fit();   // Enter starts a new line; the box grows with what's typed
         row.querySelector('[data-k="quantity"]').oninput = numbers;
         row.querySelector('[data-k="rate"]').oninput = numbers;
         row.querySelector('[data-k="name"]').onchange = (e) => {
@@ -720,7 +760,7 @@
           l.item_id = it.id;
           const rate = row.querySelector('[data-k="rate"]'), desc = row.querySelector('[data-k="description"]');
           if (!toKobo(rate.value) && it.rate_kobo) rate.value = nairaInput(Number(it.rate_kobo));
-          if (!desc.value && it.description) desc.value = it.description;
+          if (!desc.value && it.description) { desc.value = it.description; desc.oninput(); }
           if (!l.unit) l.unit = it.unit || "";
           numbers();
         };
@@ -755,7 +795,7 @@
           await rows(sb().from("biz_recurring").insert({ business_id: S.bizId, customer_id: st.customer_id, every: st.every, next_run: iso(d), pay_within_days: st.payDays,
             auto_send: false, name: used[0].name, template: { lines: doc.lines, discount_type: doc.discount_type, discount_value: doc.discount_value, shipping_kobo: doc.shipping_kobo, notes: doc.notes, terms: doc.terms } }));
         }
-        close();
+        dropDraft(); close();
         await loadAll();
         if (send) {
           const c = cust(st.customer_id);
@@ -1563,7 +1603,7 @@
         ${isInv ? `<div class="bz-pdue"><small>${d.status === "paid" ? "Paid" : "Amount due"}</small><b>${K(d.status === "paid" ? d.total_kobo : bal)}</b></div>` : ""}
       </section>
       <table><thead><tr><th>Item</th><th>Qty</th><th>Price</th><th>Amount</th></tr></thead><tbody>
-        ${(d.lines || []).map((l) => `<tr><td><b>${esc(l.name)}</b>${l.description ? `<br><small>${esc(l.description)}</small>` : ""}</td><td>${Number(l.quantity)}${l.unit ? " " + esc(l.unit) : ""}</td><td>${K2(l.rate_kobo)}</td><td>${K(l.amount_kobo)}</td></tr>`).join("")}
+        ${(d.lines || []).map((l) => `<tr><td><b>${esc(l.name)}</b>${l.description ? `<br><small style="white-space:pre-line">${esc(l.description)}</small>` : ""}</td><td>${Number(l.quantity)}${l.unit ? " " + esc(l.unit) : ""}</td><td>${K2(l.rate_kobo)}</td><td>${K(l.amount_kobo)}</td></tr>`).join("")}
       </tbody></table>
       <section class="bz-ptot">
         ${d.discount_kobo || d.shipping_kobo || d.adjustment_kobo ? `<div><span>Subtotal</span><span>${K(d.subtotal_kobo)}</span></div>` : ""}
@@ -1747,15 +1787,21 @@
   /* ---------------- small shared bits ---------------- */
   // Sheets: same look as the app's own, with a scrollable body we can repaint.
   let stack = null;
-  function sheet(id, title, inner, onClose, tall) {
-    $("sheetRoot").innerHTML = `<div class="bg" id="${id}bg"><div class="sheet bz-sheet${tall ? " tall" : ""}" id="${id}sheet" role="dialog" aria-label="${title}">
+  // tall === "page": a full page instead of a sheet. Tapping outside can't close it, and onBack decides what Back does.
+  function sheet(id, title, inner, onClose, tall, onBack) {
+    const page = tall === "page";
+    $("sheetRoot").innerHTML = page
+      ? `<div class="bg bz-pagebg" id="${id}bg"><div class="sheet bz-sheet bz-page" id="${id}sheet" role="dialog" aria-modal="true" aria-label="${title}">
+      <div class="bz-pagehead"><button class="bz-icon sm" id="${id}x" type="button" aria-label="Back">${svg(P.back, 20)}</button><h4>${title}</h4></div>
+      <div class="bz-pagein" id="${id}sheetbody">${inner}</div></div></div>`
+      : `<div class="bg" id="${id}bg"><div class="sheet bz-sheet${tall ? " tall" : ""}" id="${id}sheet" role="dialog" aria-label="${title}">
       <div class="bz-row bz-sh"><h4>${title}</h4><button class="btn" id="${id}x" type="button" aria-label="Close">${icon("close") || svg(P.x)}</button></div>
       <div id="${id}sheetbody">${inner}</div></div></div>`;
     let closed = false;
     const close = () => { if (closed) return; closed = true; $("sheetRoot").innerHTML = ""; if (onClose) onClose(); };
     const opened = Date.now();
-    $(id + "x").onclick = close;
-    $(id + "bg").onclick = (e) => { if (e.target.id === id + "bg" && Date.now() - opened > 700) close(); };
+    $(id + "x").onclick = () => (onBack ? onBack() : close());
+    if (!page) $(id + "bg").onclick = (e) => { if (e.target.id === id + "bg" && Date.now() - opened > 700) close(); };
     return close;
   }
   function stashSheet() {   // keep the sheet underneath (e.g. the invoice editor) and bring it back afterwards
@@ -1764,9 +1810,10 @@
   }
   function confirmBox(title, text, okLabel, fn) {
     const back = stashSheet();
-    const close = sheet("bzk", title, `<p class="fine">${text}</p><div class="bz-foot"><button class="bz-btn" id="bzkNo" type="button">Cancel</button><button class="bz-btn danger" id="bzkYes" type="button">${okLabel}</button></div>`, null);
-    $("bzkNo").onclick = () => { close(); back(); };
-    $("bzkYes").onclick = async () => { busy("bzkYes", true); try { await fn(); } catch (e) { E().toast(e.message); } finally { if ($("bzkbg")) { close(); } } };
+    let acted = false;   // closing with X or a tap outside is the same as Cancel: bring back what was underneath
+    const close = sheet("bzk", title, `<p class="fine">${text}</p><div class="bz-foot"><button class="bz-btn" id="bzkNo" type="button">Cancel</button><button class="bz-btn danger" id="bzkYes" type="button">${okLabel}</button></div>`, () => { if (!acted) back(); });
+    $("bzkNo").onclick = () => close();
+    $("bzkYes").onclick = async () => { acted = true; busy("bzkYes", true); try { await fn(); } catch (e) { acted = false; E().toast(e.message); } finally { if ($("bzkbg")) { close(); } } };
   }
   function busy(id, on) { const b = $(id); if (!b) return; b.disabled = on; if (on) { b.dataset.t = b.innerHTML; b.textContent = "Saving…"; } else if (b.dataset.t) b.innerHTML = b.dataset.t; }
 
@@ -1884,6 +1931,12 @@
 .bz-sheet.tall{max-height:94vh}
 .bz-sheet h4{font-family:var(--display);letter-spacing:-.01em}
 .bz-sh{margin-bottom:4px}
+.bg.bz-pagebg{align-items:stretch;background:var(--bg);padding:0!important}
+.sheet.bz-page{max-width:none!important;width:100%;height:100%;height:100dvh;max-height:none!important;border-radius:0!important;border:0;box-shadow:none!important;padding:0 16px calc(env(safe-area-inset-bottom) + 18px);overscroll-behavior:contain}
+.bz-pagehead{position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:10px;margin:0 -16px;padding:calc(env(safe-area-inset-top) + 10px) 16px 10px;background:var(--surface);border-bottom:1px solid var(--line)}
+.bz-pagehead h4{margin:0;font-size:18px}
+.bz-pagein{max-width:680px;margin:0 auto;padding-top:6px}
+.bz-page .bz-foot{bottom:calc(-18px - env(safe-area-inset-bottom))}
 .bz-sheet textarea{width:100%;border:1px solid var(--line);background:var(--bg);border-radius:12px;padding:10px 12px;font:inherit;color:inherit;resize:vertical}
 .bz-sheet .opt{font-weight:500;opacity:.8}
 .bz-sumcard{margin-top:10px;display:flex;flex-direction:column;gap:6px}
@@ -1937,7 +1990,8 @@
 .bz-sheet select#bzeDt{width:auto}
 .bz-line{display:flex;flex-direction:column;gap:8px;padding:12px;margin-bottom:10px;border-radius:16px;background:var(--bg);border:1px solid var(--line)}
 .bz-line input{border:1px solid var(--line)}
-.bz-desc{font-size:13px!important;padding:8px 10px!important}
+.bz-desc{font-size:13px!important;padding:8px 10px!important;line-height:1.4;resize:none!important;overflow:hidden;min-height:36px;border:1px solid var(--line);background:var(--bg);border-radius:12px;font-family:inherit;color:inherit;align-self:flex-start}
+.bz-line .bz-row:has(.bz-desc){align-items:flex-start}.bz-line .bz-row:has(.bz-desc) .bz-amt{padding-top:9px}
 .bz-amt{font-variant-numeric:tabular-nums;white-space:nowrap}
 .bz-x{color:var(--muted)}
 .bz-step{display:flex;align-items:center;border-radius:999px;background:var(--raise)}
