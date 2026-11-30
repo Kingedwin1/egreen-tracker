@@ -1004,6 +1004,39 @@ html,body{background:var(--bg)}
 @media (min-width:1024px){.goallist{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:12px}}
 [data-theme="dark"] .gbadge.ok{background:rgba(198,244,50,.18);color:#C6F432}
 [data-theme="dark"] .gbadge.warn{background:rgba(255,190,61,.18);color:#FFBE3D}
+/* ---- Team: approvals (owner), staff view, invites ---- */
+.gbadge.no{background:rgba(255,122,107,.18);color:#B3261E;border-color:transparent}
+[data-theme="dark"] .gbadge.no{color:#FF8F80}
+.strike{text-decoration:line-through}
+.tilist{display:flex;flex-direction:column;gap:10px}
+.tirow{padding:12px 14px;border-radius:16px;background:var(--surface);border:1px solid var(--line)}
+.tihead{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
+.tihead small{display:block;color:var(--muted);font-size:12.5px;margin-top:2px}
+.tiamt{white-space:nowrap}
+.tiwhat{display:flex;align-items:center;gap:8px;margin:8px 0 10px;font-size:13.5px;color:var(--muted)}
+.tiwhat .gchip{width:26px;height:26px;font-size:14px}
+.tibtns{display:flex;gap:8px}.tibtns .btn{flex:1}
+.tmrow{width:100%;border:0;background:none;font:inherit;color:var(--ink);text-align:left;cursor:pointer}
+.tmright{display:flex;flex-direction:column;align-items:flex-end;gap:4px}
+.teamtab{display:none}
+body.team-mode #tabbar > button[data-t]{display:none}
+body.team-mode #addBtn{display:none!important}
+body.team-mode .teamtab{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;border:0;background:none;font:inherit;color:var(--ink);cursor:pointer}
+@media (max-width:1023px){body.team-mode .tabbar{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (min-width:1024px){body.team-mode .teamtab{flex-direction:row;justify-content:flex-start;gap:10px;margin:14px 12px 0;padding:14px 18px;border-radius:999px;background:var(--lime,#C6F432);color:#0E0E0E;font-weight:700}}
+.bz-soon{display:inline-block;font-size:11px;font-weight:700;padding:2px 7px;border-radius:999px;background:var(--surface);border:1px solid var(--line);color:var(--muted);vertical-align:1px;margin-left:4px}
+.bz-roles{padding:16px 18px}.bz-roles h3{margin:0 0 8px}
+.bz-roles p{margin:0 0 10px;font-size:14px;color:var(--muted);line-height:1.45}.bz-roles p b{color:var(--ink);margin-right:4px}
+.bz-roles p.soon{opacity:.75}
+.bz-rolepick{display:flex;flex-direction:column;gap:8px;margin:4px 0 14px}
+.bz-rolepick button{text-align:left;padding:12px 14px;border-radius:14px;border:1px solid var(--line);background:var(--surface);font:inherit;color:var(--ink);cursor:pointer}
+.bz-rolepick button small{display:block;color:var(--muted);font-size:12.5px;margin-top:3px;line-height:1.4}
+.bz-rolepick button.on{border-color:var(--ink);box-shadow:0 0 0 1.5px var(--ink) inset}
+.bz-rolepick button:disabled{opacity:.55;cursor:default}
+.bz-linkbox{padding:12px 14px;border-radius:14px;background:var(--surface);border:1px solid var(--line);margin:6px 0 12px;word-break:break-all;font-size:13.5px}
+a.bz-btn.wide{display:flex;align-items:center;justify-content:center;gap:8px;text-decoration:none}
+/* three or more sides (Personal, Business, a team): on phones only the open one shows its name */
+@media (max-width:1023px){.top .lseg.many button:not(.on) span{display:none}.top .lseg.many button:not(.on){padding:0 11px}.top .lseg.many button.on{max-width:160px}}
 </style>
 </head>
 <body><div id="blobs" aria-hidden="true"><i class="b1"></i><i class="b2"></i><i class="b3"></i><i class="b4"></i><i class="b5"></i></div>
@@ -1959,16 +1992,21 @@ async function load() {
     const extra = (window.MockEgom && window.MockEgom.db.expenses) || [];
     for (let i = demoKeep.length - 1; i >= 0; i--) if (demoKeep[i]._mock && !extra.some((m) => m.id === demoKeep[i].id)) demoKeep.splice(i, 1);
     extra.forEach((m) => { const have = demoKeep.find((r) => r.id === m.id); if (have) Object.assign(have, m); else demoKeep.push({ ...m, _mock: true }); });
-    rows = demoKeep; return render();
+    if (!demoKeep.some((r) => r.id === "dw1") && !demoKeep._team) { demoKeep.push(...demoTeamRows()); demoKeep._team = true; }
+    teamWaiting = demoKeep.filter((r) => r.review === "waiting");
+    rows = demoKeep.filter((r) => !r.review);
+    if (!teamsLoaded) await loadTeams();
+    return render();
   }
   const pending = prefetch || fetchData(); prefetch = null;
   const [{ data, error }, b] = await pending;
   if (error) { if (!rowsLoaded) { banner("Couldn't load your expenses: " + error.message); rows = []; } }
-  else { rows = data || []; rowsLoaded = true; lastSig = rowsSig(); }
+  else { const all = data || []; teamWaiting = all.filter((r) => r.review === "waiting"); rows = all.filter((r) => !r.review); rowsLoaded = true; lastSig = rowsSig(); }
   if (!b.error) { budgets = {}; (b.data || []).forEach((x) => { budgets[x.space + "|" + x.category] = Number(x.monthly_limit) || 0; }); }
   render();
   saveSnap();
   warmBusiness();
+  loadTeams().then(() => { if (isTeamLedger() || teams.length || teamWaiting.length) render(); checkJoin(); });
 }
 // Get the Business side ready in the background once the app is open, so switching to it is instant
 let bizWarmed = false;
@@ -2027,7 +2065,7 @@ async function refreshIfChanged() {
 }
 
 /* App updates: when a new version is on egom.ng, switch to it the next time you come back to the app */
-const BUILD = "6a8370542857";
+const BUILD = "eb94610b2aab";
 let updateWaiting = false;
 async function checkForUpdate() {
   if (demo || BUILD.startsWith("__") || !location.pathname.startsWith("/app")) return;
@@ -2081,16 +2119,214 @@ function setBudget(space, category, limit) {
   }, 700);
 }
 
+/* ============ TEAM: people who work with you on the business ============
+   The owner invites people with a one-time link. Roles: Owner, Accountant, Admin, Staff (Staff first).
+   Staff record business spending; it waits here until the owner approves it, and only then counts.
+   Staff see only what they added. Everything goes through the biz_team_* database functions. */
+let teams = [], teamInfo = null, teamWaiting = [], teamsLoaded = false, teamMine = {}, teamCats = {};
+const ROLE_NAME = { owner: "Owner", admin: "Admin", accountant: "Accountant", staff: "Staff" };
+const ROLE_INFO = {
+  staff: "Records business spending. Receipts sent on WhatsApp count at once (already paid); typed ones wait for your approval. Sees only what they added.",
+  admin: "Invoices, quotes, customers and purchases, and records spending. No balances or profit.",
+  accountant: "Sees all the books and reports, records payments and fixes categories.",
+};
+const JOIN_KEY = "egom-join", TEAMS_KEY = "egom-teams";
+const joinLink = (code) => "https://egom.ng/app/?join=" + encodeURIComponent(code);
+const isTeamLedger = () => typeof ledger === "string" && ledger.startsWith("team:");
+const curTeam = () => teams.find((t) => "team:" + t.business_id === ledger) || null;
+try { teams = JSON.parse(localStorage.getItem(TEAMS_KEY) || "[]") || []; } catch { teams = []; }
+// ?join=CODE: keep it until the person is signed in
+try { const j = new URLSearchParams(location.search).get("join"); if (j) { localStorage.setItem(JOIN_KEY, j.trim().toUpperCase().slice(0, 20)); history.replaceState(null, "", location.pathname); } } catch {}
+async function teamRpc(fn, args) {
+  const { data, error } = await sb.rpc(fn, args || {});
+  if (error) throw new Error(/could not find the function|does not exist/i.test(error.message) ? "Teams aren't switched on yet." : error.message);
+  return data;
+}
+// Demo: a sample team for Bright Homes, and Ada as Staff at a friend's company
+const demoTeam = { members: [{ user_id: "d-chidi", name: "Chidi", email: "chidi@example.com", role: "staff", joined: new Date(Date.now() - 9 * 864e5).toISOString() }], invites: [] };
+let demoMine = null;
+function demoTeamRows() {
+  const d = (n) => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10), t = new Date().toISOString();
+  return [
+    { id: "dw1", user_id: "demo", space: "business", status: "saved", kind: "expense", tx_date: d(0), amount: 18500, counterparty: "Diesel for site generator", category: "Fuel & Transport", bank: "Cash", note: "Lekki site", source: "team", added_by: "d-chidi", review: "waiting", created_at: t, updated_at: t },
+    { id: "dw3", user_id: "demo", space: "business", status: "saved", kind: "expense", tx_date: d(2), amount: 45000, counterparty: "AJ Multi Sector Services", category: "Fuel & Transport", bank: "Moniepoint", note: "", narration: "fuel for site", source: "whatsapp", added_by: "d-chidi", created_at: t, updated_at: t },
+    { id: "dw2", user_id: "demo", space: "business", status: "saved", kind: "expense", tx_date: d(1), amount: 6200, counterparty: "Nails and 2 bags of cement", category: "Materials & Supplies", bank: "OPay", note: "", source: "team", added_by: "d-chidi", review: "waiting", created_at: t, updated_at: t },
+  ];
+}
+async function loadTeams() {
+  if (demo) { teams = [{ business_id: "demo-okafor", business: "Okafor Builders", role: "staff", owner: "Emeka Okafor" }]; teamInfo = hasBiz() ? demoTeam : null; teamsLoaded = true; return; }
+  try {
+    const [mine, info] = await Promise.all([teamRpc("biz_my_teams"), hasBiz() ? teamRpc("biz_team") : Promise.resolve(null)]);
+    teams = Array.isArray(mine) ? mine : []; teamInfo = info || null;
+    try { localStorage.setItem(TEAMS_KEY, JSON.stringify(teams)); } catch {}
+  } catch { /* teams not switched on yet: nothing to show */ }
+  teamsLoaded = true;
+}
+const memberName = (uid) => { const m = teamInfo && (teamInfo.members || []).find((x) => x.user_id === uid); return m ? m.name : "Someone on your team"; };
+// Owner: approve or turn down what the team recorded
+function openTeamInbox() {
+  const list = [...teamWaiting].sort((a, b) => (b.tx_date || "").localeCompare(a.tx_date || ""));
+  if (!list.length) return toast("Nothing waiting for you");
+  const total = list.reduce((t, r) => t + spend(r), 0);
+  const close = sheet("ti", "Waiting for you", `
+    <p class="fine" style="margin-top:0">Your team typed ${list.length === 1 ? "this" : "these"} in, with no receipt. ${list.length === 1 ? "It counts" : "They count"} once you approve. Turn down anything that's wrong and it won't count.</p>
+    <div class="tilist">${list.map((r) => `<div class="tirow" data-tid="${esc(r.id)}">
+      <div class="tihead"><span><b>${esc(r.counterparty || r.category || "Spending")}</b><small>${esc(memberName(r.added_by))} · ${esc(prettyDay(r.tx_date))}${r.bank ? " · " + esc(r.bank) : ""}</small></span><b class="tiamt">−${money(spend(r))}</b></div>
+      <p class="tiwhat"><span class="gchip sm" style="background:${colorOf(r.category)[0]};color:${colorOf(r.category)[1]}">${catIcon(r.category)}</span>${esc(r.category || "Other")}${r.note ? ` · ${esc(r.note)}` : ""}</p>
+      <div class="tibtns"><button class="btn ghost" type="button" data-no="${esc(r.id)}">Turn down</button><button class="btn primary" type="button" data-ok="${esc(r.id)}">Approve</button></div></div>`).join("")}</div>
+    ${list.length > 1 ? `<button class="btn primary" id="tiAll" style="width:100%;margin-top:12px">Approve all · ${money(total)}</button>` : ""}`);
+  const act = async (ids, ok) => { close(); await reviewRows(ids, ok); toast(ok ? (ids.length > 1 ? `${ids.length} approved` : "Approved") : "Turned down"); if (teamWaiting.length) openTeamInbox(); };
+  document.querySelectorAll("[data-ok]").forEach((b) => b.onclick = () => act([b.dataset.ok], true));
+  document.querySelectorAll("[data-no]").forEach((b) => b.onclick = () => act([b.dataset.no], false));
+  if ($("tiAll")) $("tiAll").onclick = () => act(list.map((r) => r.id), true);
+}
+async function reviewRows(ids, ok) {
+  if (demo) { demoKeep.forEach((r) => { if (ids.includes(r.id)) { if (ok) delete r.review; else r.review = "rejected"; } }); return load(); }
+  const { error } = await sb.from("expenses").update({ review: ok ? null : "rejected", updated_at: new Date().toISOString() }).in("id", ids);
+  if (error) return toast("Couldn't save: " + error.message);
+  await load();
+}
+// Owner: invite, cancel, remove (business.js draws the Team page with these)
+const TeamApi = {
+  info: async () => { if (demo) return { ...demoTeam, waiting: teamWaiting.length }; teamInfo = await teamRpc("biz_team"); return teamInfo; },
+  invite: async (role, label) => {
+    if (demo) { const code = "DEMO" + Math.random().toString(36).slice(2, 8).toUpperCase(); demoTeam.invites.unshift({ code, role, label, expires_at: new Date(Date.now() + 14 * 864e5).toISOString() }); return code; }
+    return teamRpc("biz_team_invite", { p_role: role, p_label: label || null });
+  },
+  cancel: async (code) => { if (demo) { demoTeam.invites = demoTeam.invites.filter((i) => i.code !== code); return; } await teamRpc("biz_team_cancel_invite", { p_code: code }); },
+  remove: async (uid) => { if (demo) { demoTeam.members = demoTeam.members.filter((m) => m.user_id !== uid); return; } await teamRpc("biz_team_remove", { p_user: uid }); },
+  link: joinLink, roles: ROLE_NAME, roleInfo: ROLE_INFO,
+  waiting: () => teamWaiting, openInbox: () => openTeamInbox(), memberName,
+};
+// Someone opened an invite link: say what it is, then join
+async function checkJoin() {
+  let code = null; try { code = localStorage.getItem(JOIN_KEY); } catch {}
+  if (!code || demo || !session) return;
+  try { localStorage.removeItem(JOIN_KEY); } catch {}
+  let info;
+  try { info = await teamRpc("biz_invite_info", { p_code: code }); } catch (e) { return toast(e.message); }
+  if (!info || !info.ok) return toast((info && info.reason) || "This invite link is not valid.");
+  const close = sheet("jn", "Join " + esc(info.business), `
+    <p style="margin:4px 0 8px">You've been invited to <b>${esc(info.business)}</b> as <b>${esc(ROLE_NAME[info.role] || info.role)}</b>.</p>
+    <p class="fine">${esc(ROLE_INFO[info.role] || "")} Your own money stays private: they never see your personal side.</p>
+    <button class="btn primary" id="jnOk" style="width:100%;margin-top:12px">Join ${esc(info.business)}</button>
+    <button class="btn ghost" id="jnNo" style="width:100%;margin-top:6px">Not now</button>`);
+  $("jnNo").onclick = close;
+  $("jnOk").onclick = async () => {
+    try { const r = await teamRpc("biz_team_join", { p_code: code }); close(); await loadTeams(); ledger = "team:" + r.business_id; tab = "home"; saveUi(); render(); toast(`You're on the ${r.business} team`); }
+    catch (e) { toast(e.message); }
+  };
+}
+// Staff view: record spending for the business, and see what happened to it
+async function teamEntries(t, fresh) {
+  if (demo) {
+    if (!demoMine) { const d = (n) => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10);
+      demoMine = [{ id: "dm1", tx_date: d(0), amount: 12500, counterparty: "Fuel for the site van", category: "Fuel & Transport", bank: "Cash", note: "", review: "waiting" },
+        { id: "dm2", tx_date: d(2), amount: 4000, counterparty: "Lunch for 3 labourers", category: "Contractors & Labour", bank: "OPay", note: "Ajah site", review: "approved" },
+        { id: "dm3", tx_date: d(5), amount: 9800, counterparty: "Paint brushes", category: "Materials & Supplies", bank: "Cash", note: "", review: "rejected" }]; }
+    return demoMine;
+  }
+  if (!fresh && teamMine[t.business_id]) return teamMine[t.business_id];
+  teamMine[t.business_id] = await teamRpc("biz_team_my_entries", { p_business: t.business_id }) || [];
+  return teamMine[t.business_id];
+}
+async function teamCatsFor(t) {
+  if (teamCats[t.business_id]) return teamCats[t.business_id];
+  let preset = "general";
+  if (demo) preset = "building"; else { try { preset = (await teamRpc("biz_team_categories", { p_business: t.business_id })) || "general"; } catch {} }
+  teamCats[t.business_id] = EX.BUSINESS_CATEGORIES[preset] || EX.BUSINESS_CATEGORIES.general;
+  return teamCats[t.business_id];
+}
+const REVIEW = { waiting: ["Waiting", "warn"], approved: ["Approved", "ok"], rejected: ["Turned down", "no"] };
+async function renderTeam(fresh) {
+  const t = curTeam(); if (!t) return;
+  const v = $("view"); v.dataset.tab = "team";
+  if (!teamMine[t.business_id] && !demo) v.innerHTML = `<div class="gempty" style="padding:40px 0;text-align:center">Opening ${esc(t.business)}…</div>`;
+  let list = [];
+  try { list = await teamEntries(t, fresh); } catch (e) { v.innerHTML = `<div class="gcard"><p class="gempty">${esc(e.message)}</p></div>`; return; }
+  if (curTeam() !== t) return;
+  const waiting = list.filter((r) => r.review === "waiting"), month = ym;
+  const monthTotal = list.filter((r) => r.review !== "rejected" && (r.tx_date || "").startsWith(month)).reduce((a, r) => a + Number(r.amount), 0);
+  v.innerHTML = `
+    <section class="g-hero teamhero">
+      <p class="gl">${esc(ROLE_NAME[t.role] || "Team")} at ${esc(t.business)}</p>
+      <p class="gbig">${money(monthTotal)}</p>
+      <p class="ghsub">You recorded this month${waiting.length ? ` · ${waiting.length} waiting for ${esc(t.owner)}` : ""}</p>
+      <button type="button" class="heromove" id="tmAdd">${icon("plus")}Record spending</button>
+    </section>
+    <div class="ghead"><h3>What you recorded</h3></div>
+    ${list.length ? `<div class="gcard tmlist">${list.map((r) => { const [lbl, cls] = REVIEW[r.review] || REVIEW.approved; return `
+      <button class="grow tmrow" type="button" data-tm="${esc(r.id)}"><span>${esc(r.counterparty || r.category || "Spending")}<small class="gs" style="display:block">${esc(prettyDay(r.tx_date))} · ${esc(r.category || "Other")}${r.bank ? " · " + esc(r.bank) : ""}</small></span>
+        <span class="tmright"><b class="${r.review === "rejected" ? "gs strike" : ""}">−${money(Number(r.amount))}</b><span class="gbadge ${cls}">${lbl}</span></span></button>`; }).join("")}</div>`
+      : `<div class="gcard"><p class="gempty">Nothing yet. Tap Record spending when you pay for something for ${esc(t.business)}.</p></div>`}
+    <p class="fine" style="text-align:center;margin-top:10px">Only what you record shows here. Receipts you forward to Egom on WhatsApp count at once. What you type in waits for ${esc(t.owner)} to approve. Your personal money stays private.</p>
+    <p style="text-align:center;margin:4px 0 0"><button type="button" class="linkbtn inl" id="tmLeave">Leave ${esc(t.business)}</button></p>`;
+  $("tmAdd").onclick = () => openTeamAdd(t);
+  if ($("teamTab")) $("teamTab").onclick = () => openTeamAdd(t);
+  v.querySelectorAll("[data-tm]").forEach((b) => b.onclick = () => openTeamEntry(t, list.find((r) => r.id === b.dataset.tm)));
+  $("tmLeave").onclick = async () => {
+    const b = $("tmLeave"); if (b.dataset.armed !== "1") { b.dataset.armed = "1"; b.textContent = "Tap again to leave"; return; }
+    try { if (!demo) await teamRpc("biz_team_leave", { p_business: t.business_id }); teams = teams.filter((x) => x !== t); try { localStorage.setItem(TEAMS_KEY, JSON.stringify(teams)); } catch {} ledger = "all"; saveUi(); render(); toast(`You left ${t.business}`); }
+    catch (e) { toast(e.message); }
+  };
+}
+async function openTeamAdd(t) {
+  const cats = await teamCatsFor(t), today = new Date().toISOString().slice(0, 10);
+  const close = sheet("ta", "Spent for " + esc(t.business), `
+    <label for="taAmt">Amount</label><div class="budwrap"><span>₦</span><input id="taAmt" inputmode="decimal" placeholder="e.g. 12,500" autocomplete="off"></div>
+    <label for="taWhat">What for</label><input id="taWhat" placeholder="e.g. Fuel for the site van" autocomplete="off" maxlength="80">
+    <label for="taCat">Category</label><select id="taCat">${cats.map((c) => `<option>${esc(c)}</option>`).join("")}</select>
+    <div class="pkrow"><div><label for="taDate">Date</label><input id="taDate" type="date" value="${today}" max="${today}"></div>
+      <div><label for="taBank">Paid from</label><input id="taBank" list="taBankL" placeholder="Cash, OPay…" autocomplete="off"><datalist id="taBankL">${["Cash", ...Object.keys(BANK_STYLE)].map((b) => `<option value="${esc(b)}">`).join("")}</datalist></div></div>
+    <label for="taNote">Note (optional)</label><input id="taNote" placeholder="e.g. Lekki site, receipt with Chidi" maxlength="200">
+    <button class="btn primary" id="taSave" style="width:100%;margin-top:14px">Send to ${esc(t.owner)}</button>
+    <p class="fine" style="text-align:center">${esc(t.owner)} approves it before it counts.</p>`);
+  $("taSave").onclick = async () => {
+    const amount = parseAmount($("taAmt").value), what = $("taWhat").value.trim();
+    if (!(amount > 0)) return toast("Type the amount");
+    if (!what) return toast("Say what it was for");
+    const rec = { p_business: t.business_id, p_amount: amount, p_date: $("taDate").value || today, p_category: $("taCat").value, p_counterparty: what, p_bank: $("taBank").value.trim() || null, p_note: $("taNote").value.trim() || null };
+    $("taSave").disabled = true;
+    try {
+      if (demo) demoMine.unshift({ id: "dm" + Date.now(), tx_date: rec.p_date, amount, counterparty: what, category: rec.p_category, bank: rec.p_bank, note: rec.p_note, review: "waiting" });
+      else await teamRpc("biz_team_add_expense", rec);
+      close(); toast(`Sent to ${t.owner}`); renderTeam(true);
+    } catch (e) { $("taSave").disabled = false; toast(e.message); }
+  };
+}
+function openTeamEntry(t, r) {
+  if (!r) return;
+  const [lbl, cls] = REVIEW[r.review] || REVIEW.approved;
+  const close = sheet("te", esc(r.counterparty || "Spending"), `
+    <div class="accsheet"><div><p class="gs" style="margin:0">${esc(prettyDay(r.tx_date))}</p><p class="gamt">−${money(Number(r.amount))}</p></div><span class="gbadge ${cls}" style="margin-left:auto">${lbl}</span></div>
+    <div class="grow"><span>Category</span><b>${esc(r.category || "Other")}</b></div>
+    ${r.bank ? `<div class="grow"><span>Paid from</span><b>${esc(r.bank)}</b></div>` : ""}
+    ${r.note ? `<div class="grow"><span>Note</span><b>${esc(r.note)}</b></div>` : ""}
+    <p class="fine">${r.review === "waiting" ? `Waiting for ${esc(t.owner)} to approve it.` : r.review === "rejected" ? `${esc(t.owner)} turned this down, so it doesn't count. Ask them if you're not sure why.` : "Approved. It counts in the business books."}</p>
+    ${r.review === "waiting" ? `<button class="btn ghost" id="teDel" style="width:100%">Take it back</button>` : ""}`);
+  if ($("teDel")) $("teDel").onclick = async () => {
+    try { if (demo) demoMine = demoMine.filter((x) => x.id !== r.id); else await teamRpc("biz_team_delete_entry", { p_id: r.id }); close(); toast("Taken back"); renderTeam(true); }
+    catch (e) { toast(e.message); }
+  };
+}
+
 /* ============ shared bits ============ */
 function render() {
-  if (!hasBiz()) ledger = "all"; else if (ledger === "all") ledger = "personal";
+  if (isTeamLedger() && !curTeam()) ledger = "all";
+  if (!isTeamLedger()) { if (!hasBiz()) ledger = "all"; else if (ledger === "all") ledger = "personal"; }
+  // leaving a team's page (to Personal or Business) takes its tab bar with it
+  document.body.classList.toggle("team-mode", isTeamLedger());
+  if (!isTeamLedger() && $("teamTab")) $("teamTab").remove();
   renderWaNudge();
   if (!$("brandSlot").innerHTML) $("brandSlot").innerHTML = logoHTML(24);
   if (!$("sideBrand").innerHTML) $("sideBrand").innerHTML = logoHTML(26);
   $("view").dataset.tab = tab;
-  $("ledgerSeg").classList.toggle("hidden", !hasBiz());
-  if (hasBiz()) {
-    $("ledgerSeg").innerHTML = Object.entries(LEDGERS()).map(([k, v]) => `<button type="button" data-l="${k}" class="${k === ledger ? "on" : ""}">${k === "business" ? icon("briefcase") : icon("person")}<span>${esc(k === "business" ? shortBiz(v) : v)}</span></button>`).join("");
+  $("ledgerSeg").classList.toggle("hidden", !hasBiz() && !teams.length);
+  if (hasBiz() || teams.length) {
+    const segs = [...Object.entries(LEDGERS()).map(([k, v]) => [k, k === "business" ? shortBiz(v) : k === "all" ? "Personal" : v, k === "business" ? "briefcase" : "person"]),
+      ...teams.map((x) => ["team:" + x.business_id, shortBiz(x.business), "people"])];
+    $("ledgerSeg").classList.toggle("many", segs.length > 2);
+    $("ledgerSeg").innerHTML = segs.map(([k, v, ic]) => `<button type="button" data-l="${esc(k)}" class="${k === ledger ? "on" : ""}">${icon(ic)}<span>${esc(v)}</span></button>`).join("");
     $("ledgerSeg").querySelectorAll("button").forEach((b) => b.onclick = () => { if (ledger === b.dataset.l) return; ledger = b.dataset.l; catFilter = null; selDay = null; catSel = null;
       // switching between Personal and Business always lands on that side's Home
       tab = "home"; if (window.EgomBusiness && window.EgomBusiness._state) window.EgomBusiness._state.tab = "home";
@@ -2107,12 +2343,15 @@ function render() {
     return;
   }
   if (window.EgomBusiness) window.EgomBusiness.leave();
+  // Working for someone else's business (Staff): a page of its own
+  if (isTeamLedger() && !$("teamTab")) $("meTab").insertAdjacentHTML("beforebegin", `<button type="button" id="teamTab" class="teamtab">${icon("plus")}Record</button>`);
+  if (isTeamLedger()) return renderTeam();
   document.querySelectorAll("#tabbar button").forEach((b) => b.classList.toggle("on", b.dataset.t === tab));
   ({ home: renderHome, accounts: renderAccounts, tx: renderTx, budget: renderBudget })[tab]();
 }
 
 /* ============ Egom Business (business.js): invoices, quotes, customers, reports ============ */
-const BIZ_VERSION = "23";   // raise with every business.js update so phones fetch the new copy
+const BIZ_VERSION = "24";   // raise with every business.js update so phones fetch the new copy
 let bizLoading = null;
 function loadBusiness() {
   if (window.EgomBusiness) return Promise.resolve(window.EgomBusiness);
@@ -2142,6 +2381,7 @@ function shareEgom() {
     // Categories with budgets, for the business ledger; pass a name to open that category
     renderCategories: () => renderBudget(),
     pickCategory: (c) => { catSel = c || null; },
+    team: TeamApi,
     heroSpark: () => profitSpark(),
     categories: () => CATEGORIES.business,
     // Money in and out for a month, from Egom's own records (receipts, WhatsApp, payments recorded with Got paid, vendor payments)
@@ -2641,7 +2881,7 @@ function recordView(cur, exp, inc) {
 }
 function txRow(r) {
   const col = colorOf(r.category);
-  const sub = [r.narration && `“${r.narration}”`, r.note, r.bank].filter(Boolean).join(" · ");
+  const sub = [r.added_by && teamInfo ? "by " + memberName(r.added_by) : "", r.narration && `“${r.narration}”`, r.note, r.bank].filter(Boolean).join(" · ");
   const amt = r.kind === "income" ? `<b class="inc">+${money(r.amount)}</b>` : r.kind === "transfer" ? `<b>${money(r.amount)}</b>` : `<b class="exp">-${money(spend(r))}</b>`;
   return `<div class="tx" data-id="${r.id}"><div class="ic ${r.kind === "income" ? "in" : ""}" style="${r.kind === "income" ? "" : `background:${col[0]};color:${col[1]}`}">${r.kind === "income" ? icon("in") : catIcon(r.category)}</div>
     <div class="mid"><div class="t1">${esc(r.counterparty || r.category || "Expense")}</div><div class="t2">${esc(r.category)}${ledger === "all" ? " · " + spaceLabel(r.space) : ""}${sub ? " · " + esc(sub) : ""}</div></div>

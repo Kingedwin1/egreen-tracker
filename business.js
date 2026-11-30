@@ -190,7 +190,7 @@
   /* ---------------- frame: tabs and the Add button ---------------- */
   const TABS = [["home", "Home", P.home], ["expenses", "Expenses", P.receipt], ["docs", "Invoices", P.doc], ["quotes", "Quotes", P.quote], ["more", "More", P.grid]];
   // Pages reached from More keep the More tab lit
-  const tabOf = (t) => (["customers", "items", "reports", "banks", "categories", "more", "purchases", "vendors"].includes(t) ? "more" : t);
+  const tabOf = (t) => (["customers", "items", "reports", "banks", "categories", "team", "more", "purchases", "vendors"].includes(t) ? "more" : t);
   function enter() {
     if (S.active) return;
     S.active = true;
@@ -237,7 +237,7 @@
   }
   function draw() {
     if (!S.active) return;
-    if (!["home", "expenses", "categories", "docs", "quotes", "more", "customers", "items", "reports", "banks", "purchases", "vendors"].includes(S.tab)) S.tab = "home";
+    if (!["home", "expenses", "categories", "docs", "quotes", "more", "customers", "items", "reports", "banks", "team", "purchases", "vendors"].includes(S.tab)) S.tab = "home";
     document.querySelectorAll("#tabbar .bz-tab").forEach((b) => b.classList.toggle("on", b.dataset.bt === tabOf(S.tab)));
     const v = $("view");
     document.body.classList.toggle("bz-home", S.tab === "home");
@@ -262,11 +262,11 @@
     v.dataset.tab = "biz-" + S.tab;
     S.docMode = S.tab === "quotes" ? "quotes" : "invoices";
     document.body.classList.toggle("bz-home", S.tab === "home");
-    const sub = ["customers", "items", "reports", "purchases", "vendors"].includes(S.tab);
+    const sub = ["customers", "items", "reports", "purchases", "vendors", "team"].includes(S.tab);
     const backTo = S.tab === "vendors" ? "purchases" : "more";
-    v.innerHTML = `<div class="bz">${sub ? `<button class="bz-back" id="bzBack" type="button">${svg(P.back, 18)} ${backTo === "more" ? "More" : "Purchases"}</button>` : ""}${({ home: homeView, docs: docsView, quotes: docsView, more: moreView, customers: customersView, items: itemsView, reports: reportsView, purchases: purchasesView, vendors: vendorsView })[S.tab]()}</div>`;
+    v.innerHTML = `<div class="bz">${sub ? `<button class="bz-back" id="bzBack" type="button">${svg(P.back, 18)} ${backTo === "more" ? "More" : "Purchases"}</button>` : ""}${({ home: homeView, docs: docsView, quotes: docsView, more: moreView, team: teamView, customers: customersView, items: itemsView, reports: reportsView, purchases: purchasesView, vendors: vendorsView })[S.tab]()}</div>`;
     if (sub) $("bzBack").onclick = () => { S.tab = backTo; saveUi(); draw(); window.scrollTo(0, 0); };
-    ({ home: wireHome, docs: wireDocs, quotes: wireDocs, more: wireMore, customers: wireCustomers, items: wireItems, reports: wireReports, purchases: wirePurchases, vendors: wireVendors })[S.tab]();
+    ({ home: wireHome, docs: wireDocs, quotes: wireDocs, more: wireMore, team: wireTeam, customers: wireCustomers, items: wireItems, reports: wireReports, purchases: wirePurchases, vendors: wireVendors })[S.tab]();
   }
 
   /* ---------------- HOME ---------------- */
@@ -317,6 +317,8 @@
   // Under the quick buttons: what needs doing, where the money went, and the latest records
   function homeMore(late, lateAmt, oldest) {
     const todo = [];
+    const tw = E().team ? E().team.waiting() : [];
+    if (tw.length) todo.push(["bzTeamWait", "amber", P.people, `${tw.length} from your team to approve`, `${K(Math.round(tw.reduce((a, r) => a + Number(r.amount) + Number(r.fee || 0), 0) * 100))} · counts once you approve`, "Review"]);
     if (late.length) todo.push(["bzLate", "late", P.clock, `${late.length} invoice${late.length === 1 ? " is" : "s are"} late`, `${K(lateAmt)} · oldest ${oldest} day${oldest === 1 ? "" : "s"}`, late.length === 1 ? "Remind" : "See"]);
     const lp = S.purchases.filter(pLate), soon = S.purchases.filter((p) => pOpen(p) && p.due_date && !pLate(p) && daysBetween(today(), p.due_date) <= 7);
     if (lp.length) todo.push(["bzOwe", "late", P.cart, `${lp.length} bill${lp.length === 1 ? "" : "s"} overdue`, `${K(lp.reduce((a, p) => a + pBal(p), 0))} to pay vendors`, "See"]);
@@ -350,6 +352,7 @@
     if ($("bzDrafts")) $("bzDrafts").onclick = () => { S.tab = "docs"; S.filter = "draft"; saveUi(); draw(); window.scrollTo(0, 0); };
     if ($("bzWaitQ")) $("bzWaitQ").onclick = () => { S.tab = "quotes"; S.filter = "open"; saveUi(); draw(); window.scrollTo(0, 0); };
     if ($("bzSeeAll")) $("bzSeeAll").onclick = () => { S.tab = "expenses"; saveUi(); draw(); window.scrollTo(0, 0); };
+    if ($("bzTeamWait")) $("bzTeamWait").onclick = () => E().team.openInbox();
     const openCat = (name) => { S.tab = "categories"; saveUi(); E().pickCategory(name); draw(); window.scrollTo(0, 0); };
     if ($("bzCats")) $("bzCats").onclick = () => openCat(null);
     document.querySelectorAll("[data-bzcat]").forEach((el) => { el.onclick = () => openCat(el.dataset.bzcat); el.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openCat(el.dataset.bzcat); } }; });
@@ -917,10 +920,85 @@
     };
   }
 
+  /* ---------------- TEAM: people who work with you ---------------- */
+  function teamView() {
+    const T = S.team, A = E().team;
+    if (!T) return `<div class="bz-row bz-head"><h2>Team</h2></div><div class="bz-empty">${S.teamErr ? esc(S.teamErr) : "Opening your team…"}</div>`;
+    const waiting = A.waiting();
+    return `
+      <div class="bz-row bz-head"><h2>Team</h2><button class="bz-btn primary sm" id="bzInvite" type="button">${svg(P.plus, 16)} Invite</button></div>
+      ${waiting.length ? `<button class="bz-todo amber" id="bzTeamWait2" type="button"><span class="bz-todo-ic">${svg(P.people, 17)}</span><span class="bz-grow"><b>${waiting.length} to approve</b><small>${K(Math.round(waiting.reduce((a, r) => a + Number(r.amount) + Number(r.fee || 0), 0) * 100))} recorded by your team</small></span><span class="bz-todo-btn">Review</span></button>` : ""}
+      <section class="gcard bz-card bz-docs">
+        <div class="bz-doc"><span class="bz-av">${esc(initials(S.biz && S.biz.name || "You"))}</span><span class="bz-grow"><b>You</b><small>Owner · everything, and the team</small></span></div>
+        ${(T.members || []).map((m) => `<button class="bz-doc" type="button" data-mem="${esc(m.user_id)}"><span class="bz-av">${esc(initials(m.name))}</span>
+          <span class="bz-grow"><b>${esc(m.name)}</b><small>${esc(A.roles[m.role] || m.role)}${m.email ? " · " + esc(m.email) : ""}</small></span><span class="bz-x">${svg(P.chev, 18)}</span></button>`).join("")}
+      </section>
+      ${(T.invites || []).length ? `<h3 class="bz-h3" style="margin:18px 4px 8px">Invites not used yet</h3><section class="gcard bz-card bz-docs">${T.invites.map((i) => `<button class="bz-doc" type="button" data-inv="${esc(i.code)}">
+          <span class="bz-qc" style="width:40px;height:40px">${svg(P.clock, 18)}</span><span class="bz-grow"><b>${esc(i.label || "Invite")} · ${esc(A.roles[i.role] || i.role)}</b><small>Link works until ${esc(niceDate(String(i.expires_at).slice(0, 10)))}</small></span><span class="bz-x">${svg(P.chev, 18)}</span></button>`).join("")}</section>` : ""}
+      <section class="gcard bz-card bz-roles"><h3>Roles</h3>
+        <p><b>Staff</b> ${esc(A.roleInfo.staff)}</p>
+        <p class="soon"><b>Admin</b> <span class="bz-soon">Coming soon</span> ${esc(A.roleInfo.admin)}</p>
+        <p class="soon"><b>Accountant</b> <span class="bz-soon">Coming soon</span> ${esc(A.roleInfo.accountant)}</p></section>
+      <p class="fine" style="text-align:center">People on your team never see your personal side.</p>`;
+  }
+  async function loadTeam() {
+    try { S.team = await E().team.info(); S.teamErr = null; } catch (e) { S.team = null; S.teamErr = e.message; }
+    if (S.active && S.tab === "team") draw();
+  }
+  function wireTeam() {
+    if (!S.team && !S.teamErr) loadTeam();
+    if ($("bzInvite")) $("bzInvite").onclick = openInvite;
+    if ($("bzTeamWait2")) $("bzTeamWait2").onclick = () => E().team.openInbox();
+    document.querySelectorAll("[data-mem]").forEach((b) => b.onclick = () => openMember(b.dataset.mem));
+    document.querySelectorAll("[data-inv]").forEach((b) => b.onclick = () => openInviteLink((S.team.invites || []).find((i) => i.code === b.dataset.inv)));
+  }
+  function openInvite() {
+    const A = E().team; let role = "staff";
+    const close = sheet("bzti", "Invite someone", `
+      <label for="bztiName">Their name</label><input id="bztiName" placeholder="e.g. Chidi" maxlength="60" autocomplete="off">
+      <label>Role</label>
+      <div class="bz-rolepick">${["staff", "admin", "accountant"].map((r) => `<button type="button" data-role="${r}" class="${r === role ? "on" : ""}" ${r === "staff" ? "" : "disabled"}>
+        <b>${esc(A.roles[r])}${r === "staff" ? "" : ` <span class="bz-soon">Coming soon</span>`}</b><small>${esc(A.roleInfo[r])}</small></button>`).join("")}</div>
+      <button class="bz-btn primary wide" id="bztiGo" type="button">Create invite link</button>
+      <p class="fine">You get a link to send on WhatsApp. It works once, for 14 days.</p>`);
+    $("bztiGo").onclick = async () => {
+      busy("bztiGo", true);
+      try { const name = $("bztiName").value.trim(), code = await A.invite(role, name); close(); S.team = await A.info(); draw(); openInviteLink({ code, role, label: name }); }
+      catch (e) { busy("bztiGo", false); E().toast(e.message); }
+    };
+  }
+  function openInviteLink(i) {
+    if (!i) return; const A = E().team, link = A.link(i.code), bizName = (S.biz && S.biz.name) || "my business";
+    const msg = `Hi${i.label ? " " + i.label : ""}, I've added you to ${bizName} on Egom as ${A.roles[i.role] || "Staff"}. Use this link to join and record what you spend for the business: ${link}`;
+    const close = sheet("bzil", "Invite link", `
+      <p class="fine" style="margin-top:0">Send this to ${esc(i.label || "them")}. They sign in to Egom (or sign up), and they're on your team as ${esc(A.roles[i.role] || "Staff")}.</p>
+      <div class="bz-linkbox"><code>${esc(link)}</code></div>
+      <a class="bz-btn primary wide" id="bzilWa" href="https://wa.me/?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">${svg(P.wa, 18)} Send on WhatsApp</a>
+      <button class="bz-btn wide" id="bzilCopy" type="button" style="margin-top:8px">${svg(P.copy, 18)} Copy link</button>
+      <button class="bz-link danger wide" id="bzilCancel" type="button">Cancel this invite</button>`);
+    $("bzilCopy").onclick = async () => { try { await navigator.clipboard.writeText(link); E().toast("Link copied"); } catch { E().toast(link); } };
+    $("bzilCancel").onclick = async () => { const b = $("bzilCancel"); if (b.dataset.armed !== "1") { b.dataset.armed = "1"; b.textContent = "Tap again to cancel it"; return; }
+      try { await A.cancel(i.code); close(); S.team = await A.info(); draw(); E().toast("Invite cancelled"); } catch (e) { E().toast(e.message); } };
+  }
+  function openMember(uid) {
+    const A = E().team, m = (S.team.members || []).find((x) => x.user_id === uid); if (!m) return;
+    const close = sheet("bztm", esc(m.name), `
+      <div class="bz-doc" style="padding:4px 0 12px"><span class="bz-av">${esc(initials(m.name))}</span><span class="bz-grow"><b>${esc(A.roles[m.role] || m.role)}</b><small>${esc(m.email || "")}${m.joined ? " · joined " + esc(niceDate(String(m.joined).slice(0, 10))) : ""}</small></span></div>
+      <p class="fine">${esc(A.roleInfo[m.role] || "")}</p>
+      <button class="bz-btn wide danger" id="bztmRm" type="button">Remove from team</button>
+      <p class="fine" style="text-align:center">What they already recorded stays in your books.</p>`);
+    $("bztmRm").onclick = async () => { const b = $("bztmRm"); if (b.dataset.armed !== "1") { b.dataset.armed = "1"; b.textContent = `Tap again to remove ${m.name}`; return; }
+      try { await A.remove(uid); close(); S.team = await A.info(); draw(); E().toast(`${m.name} removed`); } catch (e) { E().toast(e.message); } };
+  }
+
   /* ---------------- MORE ---------------- */
   function catLine() {
     const top = (E().topSpend && E().topSpend(1)) || [];
     return top.length ? `Most this month: ${top[0].name} · ${K(Math.round(top[0].naira * 100))}` : "Spending by category, with budgets";
+  }
+  function teamLine() {
+    const w = E().team ? E().team.waiting().length : 0, n = S.team ? (S.team.members || []).length : null;
+    return w ? `${w} waiting for you to approve` : n ? `${n} ${n === 1 ? "person" : "people"} · invite staff to record spending` : "Invite staff to record spending for you";
   }
   function moreView() {
     const owed = S.invoices.filter(isOpen).reduce((a, i) => a + balance(i), 0);
@@ -932,6 +1010,7 @@
       ["customers", P.people, "Customers", `${S.customers.filter((c) => !c.archived).length} customer${S.customers.length === 1 ? "" : "s"}${owed ? " · " + shortK(owed) + " owed" : ""}`],
       ["items", P.tag, "Items", `${S.items.length} item${S.items.length === 1 ? "" : "s"} and prices you sell`],
       ["reports", P.chart, "Reports", "Profit, who owes you, where the money went"],
+      ["team", P.people, "Team", teamLine()],
       ["settings", P.gear, "Business details", "Name, logo, bank details, invoice numbers"],
       ["me", P.user, "Your account", "Profile, WhatsApp, sign-in, alerts and your data"],
     ];
@@ -946,6 +1025,7 @@
       if (k === "settings") return openSettings();
       if (k === "me") return document.getElementById("meTab").click();
       if (k === "categories") E().pickCategory(null);
+      if (k === "team") { S.team = null; S.teamErr = null; }
       S.tab = k; saveUi(); draw(); window.scrollTo(0, 0);
     });
   }
