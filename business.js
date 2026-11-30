@@ -190,7 +190,7 @@
   /* ---------------- frame: tabs and the Add button ---------------- */
   const TABS = [["home", "Home", P.home], ["expenses", "Expenses", P.receipt], ["docs", "Invoices", P.doc], ["quotes", "Quotes", P.quote], ["more", "More", P.grid]];
   // Pages reached from More keep the More tab lit
-  const tabOf = (t) => (["customers", "items", "reports", "banks", "more", "purchases", "vendors"].includes(t) ? "more" : t);
+  const tabOf = (t) => (["customers", "items", "reports", "banks", "categories", "more", "purchases", "vendors"].includes(t) ? "more" : t);
   function enter() {
     if (S.active) return;
     S.active = true;
@@ -237,12 +237,21 @@
   }
   function draw() {
     if (!S.active) return;
-    if (!["home", "expenses", "docs", "quotes", "more", "customers", "items", "reports", "banks", "purchases", "vendors"].includes(S.tab)) S.tab = "home";
+    if (!["home", "expenses", "categories", "docs", "quotes", "more", "customers", "items", "reports", "banks", "purchases", "vendors"].includes(S.tab)) S.tab = "home";
     document.querySelectorAll("#tabbar .bz-tab").forEach((b) => b.classList.toggle("on", b.dataset.bt === tabOf(S.tab)));
     const v = $("view");
     document.body.classList.toggle("bz-home", S.tab === "home");
     // Expenses: Egom's own calendar and records (receipts, WhatsApp, statements), for the business ledger
     if (S.tab === "expenses") { v.dataset.tab = "tx"; return E().renderExpenses(); }
+    // Categories: Egom's own categories page (spending by category, budgets), for the business ledger
+    if (S.tab === "categories") {
+      v.dataset.tab = "budget"; E().renderCategories();
+      if (!$("catBack")) {
+        v.insertAdjacentHTML("afterbegin", `<button class="bz-back" id="bzBack" type="button" style="margin-bottom:8px">${svg(P.back, 18)} More</button>`);
+        $("bzBack").onclick = () => { S.tab = "more"; saveUi(); draw(); window.scrollTo(0, 0); };
+      }
+      return;
+    }
     // Banks: Egom's own accounts page (balances, moves between accounts), for the business ledger
     if (S.tab === "banks") {
       v.dataset.tab = "accounts"; E().renderBanks();
@@ -327,8 +336,8 @@
           ${todo.length ? todo.map(([id, tone, d, t, sm, btn]) => `<button class="bz-todo ${tone}" id="${id}" type="button"><span class="bz-todo-ic">${svg(d, 17)}</span>
             <span class="bz-grow"><b>${t}</b><small>${sm}</small></span><span class="bz-todo-btn">${btn}</span></button>`).join("")
             : `<p class="fine bz-ok">${svg(P.check, 16)} All caught up. Nothing late, nothing waiting.</p>`}</section>
-        <section class="gcard bz-card bz-hsec bz-hspend"><div class="bz-row"><h3>Where the money went</h3><span class="fine" style="margin:0">this month</span></div>
-          ${top.length ? top.map((c) => `<div class="bz-catbar"><span class="bz-catic" style="background:${c.color[0]};color:${c.color[1]}">${c.icon}</span>
+        <section class="gcard bz-card bz-hsec bz-hspend"><div class="bz-row"><h3>Where the money went</h3><button class="bz-link" id="bzCats" type="button">Categories</button></div>
+          ${top.length ? top.map((c) => `<div class="bz-catbar" role="button" tabindex="0" data-bzcat="${esc(c.name)}" style="cursor:pointer"><span class="bz-catic" style="background:${c.color[0]};color:${c.color[1]}">${c.icon}</span>
             <span class="bz-grow"><span class="bz-row"><b>${esc(c.name)}</b><b>${K(Math.round(c.naira * 100))}</b></span><i class="bz-track"><i style="width:${Math.max(4, c.naira / topMax * 100)}%;background:${c.color[1]}"></i></i></span></div>`).join("")
             : `<p class="fine">No spending recorded this month.</p>`}</section>
       </div></div>`;
@@ -341,6 +350,9 @@
     if ($("bzDrafts")) $("bzDrafts").onclick = () => { S.tab = "docs"; S.filter = "draft"; saveUi(); draw(); window.scrollTo(0, 0); };
     if ($("bzWaitQ")) $("bzWaitQ").onclick = () => { S.tab = "quotes"; S.filter = "open"; saveUi(); draw(); window.scrollTo(0, 0); };
     if ($("bzSeeAll")) $("bzSeeAll").onclick = () => { S.tab = "expenses"; saveUi(); draw(); window.scrollTo(0, 0); };
+    const openCat = (name) => { S.tab = "categories"; saveUi(); E().pickCategory(name); draw(); window.scrollTo(0, 0); };
+    if ($("bzCats")) $("bzCats").onclick = () => openCat(null);
+    document.querySelectorAll("[data-bzcat]").forEach((el) => { el.onclick = () => openCat(el.dataset.bzcat); el.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openCat(el.dataset.bzcat); } }; });
     document.querySelectorAll(".bz-hlist .tx").forEach((el) => el.onclick = () => E().openTx && E().openTx(el.dataset.id));
     if ($("bzLate")) $("bzLate").onclick = () => {
       const late = S.invoices.filter(isLate);
@@ -906,11 +918,16 @@
   }
 
   /* ---------------- MORE ---------------- */
+  function catLine() {
+    const top = (E().topSpend && E().topSpend(1)) || [];
+    return top.length ? `Most this month: ${top[0].name} · ${K(Math.round(top[0].naira * 100))}` : "Spending by category, with budgets";
+  }
   function moreView() {
     const owed = S.invoices.filter(isOpen).reduce((a, i) => a + balance(i), 0);
     const bs = (E().bankSummary && E().bankSummary()) || { known: 0, names: 0, total: 0 };
     const rows = [
       ["banks", P.bank, "Banks", bs.known ? `${K(Math.round(bs.total * 100))} across ${bs.names} account${bs.names === 1 ? "" : "s"}` : bs.names ? `${bs.names} account${bs.names === 1 ? "" : "s"} · set balances` : "Add your business banks and cash"],
+      ["categories", P.chart, "Categories", catLine()],
       ["purchases", P.cart, "Purchases and vendors", S.purchases.length ? `${S.purchases.filter(pOpen).length} to pay${owedOut() ? " · you owe " + shortK(owedOut()) : ""}` : "What you buy from suppliers, and paying them"],
       ["customers", P.people, "Customers", `${S.customers.filter((c) => !c.archived).length} customer${S.customers.length === 1 ? "" : "s"}${owed ? " · " + shortK(owed) + " owed" : ""}`],
       ["items", P.tag, "Items", `${S.items.length} item${S.items.length === 1 ? "" : "s"} and prices you sell`],
@@ -928,6 +945,7 @@
       const k = b.dataset.more;
       if (k === "settings") return openSettings();
       if (k === "me") return document.getElementById("meTab").click();
+      if (k === "categories") E().pickCategory(null);
       S.tab = k; saveUi(); draw(); window.scrollTo(0, 0);
     });
   }

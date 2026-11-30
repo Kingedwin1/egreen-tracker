@@ -2004,7 +2004,7 @@ async function refreshIfChanged() {
 }
 
 /* App updates: when a new version is on egom.ng, switch to it the next time you come back to the app */
-const BUILD = "056598ebfb89";
+const BUILD = "e4dfd893dee7";
 let updateWaiting = false;
 async function checkForUpdate() {
   if (demo || BUILD.startsWith("__") || !location.pathname.startsWith("/app")) return;
@@ -2089,7 +2089,7 @@ function render() {
 }
 
 /* ============ Egom Business (business.js): invoices, quotes, customers, reports ============ */
-const BIZ_VERSION = "22";   // raise with every business.js update so phones fetch the new copy
+const BIZ_VERSION = "23";   // raise with every business.js update so phones fetch the new copy
 let bizLoading = null;
 function loadBusiness() {
   if (window.EgomBusiness) return Promise.resolve(window.EgomBusiness);
@@ -2116,6 +2116,9 @@ function shareEgom() {
     accountNames: () => accountNames(),
     renderExpenses: () => renderTx(),
     renderBanks: () => renderAccounts(),
+    // Categories with budgets, for the business ledger; pass a name to open that category
+    renderCategories: () => renderBudget(),
+    pickCategory: (c) => { catSel = c || null; },
     heroSpark: () => profitSpark(),
     categories: () => CATEGORIES.business,
     // Money in and out for a month, from Egom's own records (receipts, WhatsApp, payments recorded with Got paid, vendor payments)
@@ -3776,7 +3779,7 @@ $("meTab").onclick = openSettings;
 
 /* The month (‹ November ›) lives inside the big card on Home and Accounts, and in a slim row at the top of
    the other pages that depend on the month. It works the hidden top-bar picker, so every page stays in step. */
-const MONTH_PAGES_BIZ = ["expenses", "docs", "quotes", "purchases"];
+const MONTH_PAGES_BIZ = ["expenses", "categories", "docs", "quotes", "purchases"];
 function placeMonth() {
   const v = $("view"); if (!v || v.querySelector(".hm")) return;
   const biz = ledger === "business" && window.EgomBusiness && window.EgomBusiness._state;
