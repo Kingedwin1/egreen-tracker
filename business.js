@@ -9,6 +9,12 @@
   const NGN = new Intl.NumberFormat("en-NG", { style: "currency", currency: "NGN", maximumFractionDigits: 0 });
   const NGN2 = new Intl.NumberFormat("en-NG", { style: "currency", currency: "NGN", minimumFractionDigits: 0, maximumFractionDigits: 2 });
   const K = (kobo) => NGN.format(Math.round((Number(kobo) || 0) / 100));
+  // The accounts customers can pay into. The first is the default; each invoice can pick another.
+  const payAccounts = () => { const b = S.biz || {}; const l = Array.isArray(b.pay_accounts) ? b.pay_accounts.filter((x) => typeof x === "string" && x.trim()) : [];
+    return l.length ? l : b.bank_details ? [b.bank_details] : []; };
+  const acctLabel = (t) => { const s1 = String(t || "").split("\n")[0].trim(); return s1.length > 30 ? s1.slice(0, 29) + "…" : s1; };
+  // An invoice's account: its own (once the database keeps one), otherwise the business's saved one
+  const invPay = (d) => (d && d.pay_details !== undefined ? d.pay_details || "" : (S.biz && S.biz.bank_details) || "");
   const KS = (kobo) => (Number(kobo) < 0 ? "−" : "+") + K(Math.abs(Number(kobo) || 0));   // +₦50,000 or −₦20,000
   const K2 = (kobo) => NGN2.format((Number(kobo) || 0) / 100);
   const shortK = (kobo) => { const n = (Number(kobo) || 0) / 100, a = Math.abs(n), s = n < 0 ? "−" : "";
@@ -556,7 +562,7 @@
   function remind(inv) {
     const c = cust(inv.customer_id), late = isLate(inv), bal = balance(inv);
     const text = isOpen(inv)
-      ? `Hello ${c.name}, a reminder that ${K(bal)} is ${late ? "now overdue" : "due " + niceDate(inv.due_date)} on invoice ${inv.number} from ${S.biz.name}.${S.biz.bank_details ? "\n\nPay to: " + S.biz.bank_details : ""}\n\nView it here: ${shareUrl(inv.share_token)}`
+      ? `Hello ${c.name}, a reminder that ${K(bal)} is ${late ? "now overdue" : "due " + niceDate(inv.due_date)} on invoice ${inv.number} from ${S.biz.name}.${invPay(inv) ? "\n\nPay to: " + invPay(inv) : ""}\n\nView it here: ${shareUrl(inv.share_token)}`
       : `Hello ${c.name}, here is invoice ${inv.number} from ${S.biz.name}.\n\nView it here: ${shareUrl(inv.share_token)}`;
     openWhatsApp(c.phone, text);
   }
@@ -611,6 +617,7 @@
   function cloneOf(d) {
     const c = { customer_id: d.customer_id, date: today(), discount_type: d.discount_type, discount_value: d.discount_value,
       shipping_kobo: d.shipping_kobo, adjustment_kobo: d.adjustment_kobo || 0, subject: d.subject || "", notes: d.notes || "", terms: d.terms || "", copied: true };
+    if (d.pay_details !== undefined) c.pay_details = d.pay_details;
     if (d.due_date) c.due_date = addDays(today(), daysBetween(d.date, d.due_date));
     return c;
   }
@@ -626,7 +633,7 @@
       expiry: ex.expiry_date || "",
       lines: (existingLines || []).map((l) => ({ item_id: l.item_id, name: l.name, description: l.description || "", quantity: Number(l.quantity), unit: l.unit || "", rate_kobo: Number(l.rate_kobo) })),
       discount_type: ex.discount_type || "", discount_value: ex.discount_value != null ? Number(ex.discount_value) : "",
-      shipping_kobo: ex.shipping_kobo || 0, adjustment_kobo: Number(ex.adjustment_kobo) || 0, adjSign: Number(ex.adjustment_kobo) < 0 ? -1 : 1, subject: ex.subject || "", notes: ex.notes ?? (ex.id ? "" : S.biz.default_note || ""), terms: ex.terms ?? (ex.id ? "" : S.biz.default_terms || ""),
+      shipping_kobo: ex.shipping_kobo || 0, adjustment_kobo: Number(ex.adjustment_kobo) || 0, adjSign: Number(ex.adjustment_kobo) < 0 ? -1 : 1, subject: ex.subject || "", pay: ex.pay_details !== undefined ? ex.pay_details || "" : ex.id ? invPay(ex) : (S.biz.bank_details || payAccounts()[0] || ""), notes: ex.notes ?? (ex.id ? "" : S.biz.default_note || ""), terms: ex.terms ?? (ex.id ? "" : S.biz.default_terms || ""),
       repeat: false, every: "monthly",
     };
     if (!st.lines.length) st.lines.push({ name: "", quantity: 1, rate_kobo: 0, unit: "", description: "" });
@@ -686,9 +693,13 @@
             <p class="fine">Due ${niceDate(addDays(st.date, st.payDays))}</p>`
           : `<label for="bzeExp">Valid until <span class="opt">optional</span></label><input id="bzeExp" type="date" value="${st.expiry}">`}
         <h5 class="bz-h5">Items</h5>
+        ${st.lines.length > 1 ? `<p class="fine bz-movehint">Hold an item's top bar and drag to reorder, or use the arrows.</p>` : ""}
         ${st.lines.map((l, i) => `<div class="bz-line" data-i="${i}">
-          <div class="bz-row bz-gap"><input class="bz-grow" data-k="name" value="${esc(l.name)}" placeholder="What you sold" list="bzeItems" autocomplete="off" aria-label="Item ${i + 1} name">
-            ${st.lines.length > 1 ? `<button class="bz-icon sm" type="button" data-rm="${i}" aria-label="Remove item ${i + 1}">${svg(P.x, 16)}</button>` : ""}</div>
+          ${st.lines.length > 1 ? `<div class="bz-lhead" data-grip="${i}"><span class="bz-gripdots" aria-hidden="true">⋮⋮</span><small>Item ${i + 1}</small>
+            <span class="bz-row bz-lbtns"><button class="bz-icon sm" type="button" data-mv="${i}:-1" aria-label="Move item ${i + 1} up" ${i === 0 ? "disabled" : ""}>${svg(P.up, 16)}</button>
+            <button class="bz-icon sm" type="button" data-mv="${i}:1" aria-label="Move item ${i + 1} down" ${i === st.lines.length - 1 ? "disabled" : ""}>${svg(P.down, 16)}</button>
+            <button class="bz-icon sm" type="button" data-rm="${i}" aria-label="Remove item ${i + 1}">${svg(P.x, 16)}</button></span></div>` : ""}
+          <div class="bz-row bz-gap"><input class="bz-grow" data-k="name" value="${esc(l.name)}" placeholder="What you sold" list="bzeItems" autocomplete="off" aria-label="Item ${i + 1} name"></div>
           <div class="bz-row bz-gap">
             <div class="bz-step" role="group" aria-label="Quantity"><button type="button" data-q="-1" aria-label="Less">${svg(P.minus, 16)}</button><input data-k="quantity" inputmode="decimal" value="${l.quantity}" aria-label="Quantity"><button type="button" data-q="1" aria-label="More">${svg(P.plus, 16)}</button></div>
             <span class="bz-x">×</span><div class="bz-naira bz-grow"><span>₦</span><input data-k="rate" inputmode="decimal" value="${nairaInput(l.rate_kobo)}" placeholder="Price" aria-label="Price each"></div>
@@ -710,6 +721,10 @@
           <div class="bz-row bz-total"><span>Total</span><span id="bzeTot">${K(t.total)}</span></div>
         </section>
         <label for="bzeNotes">Note to customer <span class="opt">optional</span></label><textarea id="bzeNotes" rows="2">${esc(st.notes)}</textarea>
+        ${isInv && ("pay_accounts" in S.biz || E().preview) ? (() => { const ac = payAccounts(); return `<label for="bzePay">Pay into <span class="opt">shows on this invoice</span></label>
+          ${ac.length > 1 ? `<div class="bz-chips small" role="group" aria-label="Pick an account">${ac.map((a, i) => `<button type="button" data-pa="${i}" class="${a.trim() === st.pay.trim() ? "on" : ""}" aria-pressed="${a.trim() === st.pay.trim()}">${esc(acctLabel(a))}</button>`).join("")}</div>` : ""}
+          <textarea id="bzePay" rows="3" placeholder="Bank name, account name and account number">${esc(st.pay)}</textarea>
+          ${!ac.length ? `<p class="fine">Egom saves it for your next invoices. Quotes never show it.</p>` : ""}`; })() : ""}
         ${isInv && !ex.id ? `<div class="bz-row bz-toggle"><span><b>Repeat this invoice</b><small>Egom raises it again automatically</small></span>
           <button type="button" role="switch" aria-checked="${st.repeat}" aria-label="Repeat this invoice" id="bzeRep" class="bz-switch ${st.repeat ? "on" : ""}"><i></i></button></div>
           ${st.repeat ? `<div class="bz-chips small">${[["monthly", "Monthly"], ["quarterly", "Every 3 months"], ["yearly", "Yearly"]].map(([k, l]) => `<button type="button" data-ev="${k}" class="${st.every === k ? "on" : ""}" aria-pressed="${st.every === k}">${l}</button>`).join("")}</div>` : ""}` : ""}
@@ -731,6 +746,7 @@
       if ($("bzeShip")) st.shipping_kobo = toKobo(v("bzeShip"));
       if ($("bzeAdj")) st.adjustment_kobo = st.adjSign * toKobo(v("bzeAdj"));
       if (v("bzeSubj") !== undefined) st.subject = v("bzeSubj");
+      if (v("bzePay") !== undefined) st.pay = v("bzePay");
       document.querySelectorAll(".bz-line").forEach((row) => {
         const l = st.lines[+row.dataset.i]; if (!l) return;
         l.name = row.querySelector('[data-k="name"]').value;
@@ -752,6 +768,8 @@
       if ($("bzeDate")) $("bzeDate").onchange = repaint;
       document.querySelectorAll("[data-ev]").forEach((b) => b.onclick = () => { st.every = b.dataset.ev; repaint(); });
       if ($("bzeRep")) $("bzeRep").onclick = () => { st.repeat = !st.repeat; repaint(); };
+      document.querySelectorAll("[data-pa]").forEach((b) => b.onclick = () => { $("bzePay").value = payAccounts()[+b.dataset.pa] || ""; repaint(); });
+      if ($("bzePay")) $("bzePay").oninput = () => { st.pay = $("bzePay").value; document.querySelectorAll("[data-pa]").forEach((x) => { const on = (payAccounts()[+x.dataset.pa] || "").trim() === st.pay.trim(); x.classList.toggle("on", on); x.setAttribute("aria-pressed", String(on)); }); };
       $("bzeDt").onchange = () => { keep(); if (!st.discount_type) st.discount_value = ""; paint(); };
       // Typing never redraws the form (that would steal the cursor); it only updates the numbers.
       [$("bzeDv"), $("bzeShip"), $("bzeAdj")].forEach((el) => el && (el.oninput = numbers));
@@ -777,6 +795,30 @@
         };
       });
       document.querySelectorAll("[data-rm]").forEach((b) => b.onclick = () => { keep(); st.lines.splice(+b.dataset.rm, 1); paint(); });
+      // Reorder: arrows, or hold the item's top bar and drag
+      const moveLine = (from, to) => { keep(); to = Math.max(0, Math.min(st.lines.length - 1, to)); if (to === from) return; const [l] = st.lines.splice(from, 1); st.lines.splice(to, 0, l); paint(); };
+      document.querySelectorAll("#bzeBody [data-mv]").forEach((b) => b.onclick = () => { const [i, d] = b.dataset.mv.split(":").map(Number); moveLine(i, i + d);
+        const again = document.querySelector(`#bzeBody [data-mv="${i + d}:${d}"]`) || document.querySelector(`#bzeBody [data-mv="${i + d}:${-d}"]`); if (again) again.focus(); });
+      document.querySelectorAll("#bzeBody [data-grip]").forEach((h) => h.onpointerdown = (e) => {
+        if (e.target.closest("button") || (e.pointerType === "mouse" && e.button !== 0)) return;
+        const row = h.closest(".bz-line"), from = +h.dataset.grip, rowsAll = [...document.querySelectorAll("#bzeBody .bz-line")];
+        const scroller = $("bzesheet"), y0 = e.clientY, sc0 = scroller.scrollTop; let to = from, moved = false, raf = 0, lastY = y0;
+        const mids = () => rowsAll.map((r) => { const b = r.getBoundingClientRect(); return b.top + b.height / 2; });
+        try { h.setPointerCapture(e.pointerId); } catch (er) { /* pointer already gone */ } e.preventDefault();
+        const place = () => {
+          const dy = lastY - y0 + (scroller.scrollTop - sc0); row.style.transform = `translateY(${dy}px)`;
+          const m = mids(), me = row.getBoundingClientRect(), c = me.top + me.height / 2;
+          to = from; m.forEach((v, k) => { if (k < from && c < v) to = Math.min(to, k); if (k > from && c > v) to = Math.max(to, k); });
+          rowsAll.forEach((r, k) => { if (r === row) return; const shift = from < to && k > from && k <= to ? -1 : from > to && k < from && k >= to ? 1 : 0;
+            r.style.transform = shift ? `translateY(${shift * (me.height + 10)}px)` : ""; });
+        };
+        const edge = () => { const b = scroller.getBoundingClientRect(); const v = lastY < b.top + 90 ? -10 : lastY > b.bottom - 70 ? 10 : 0;
+          if (v) { scroller.scrollTop += v; place(); } raf = requestAnimationFrame(edge); };
+        h.onpointermove = (ev) => { lastY = ev.clientY; if (!moved && Math.abs(lastY - y0) < 6) return;
+          if (!moved) { moved = true; row.classList.add("lifting"); rowsAll.forEach((r) => r !== row && r.classList.add("shifting")); raf = requestAnimationFrame(edge); } place(); };
+        h.onpointerup = h.onpointercancel = () => { h.onpointermove = h.onpointerup = h.onpointercancel = null; cancelAnimationFrame(raf);
+          rowsAll.forEach((r) => { r.style.transform = ""; r.classList.remove("lifting", "shifting"); }); if (moved) moveLine(from, to); };
+      });
       $("bzeAdd").onclick = () => { keep(); st.lines.push({ name: "", quantity: 1, rate_kobo: 0, unit: "", description: "" }); paint();
         const rowsEl = document.querySelectorAll(".bz-line"); const last = rowsEl[rowsEl.length - 1]; if (last) last.querySelector('[data-k="name"]').focus(); };
       $("bzeDraft").onclick = () => save(false);
@@ -793,6 +835,7 @@
         customer_id: st.customer_id, number: st.number || null, date: st.date,
         discount_type: st.discount_type || null, discount_value: st.discount_type ? st.discount_value : null,
         shipping_kobo: st.shipping_kobo || 0, adjustment_kobo: st.adjustment_kobo || 0, subject: st.subject.trim() || null, notes: st.notes || null, terms: st.terms || null,
+        ...(isInv ? { pay_details: st.pay.trim() || null } : {}),
         lines: used.map((l) => ({ item_id: l.item_id || null, name: l.name.trim(), description: l.description || null, quantity: l.quantity, unit: l.unit || null, rate_kobo: l.rate_kobo })),
       };
       if (isInv) doc.due_date = addDays(st.date, st.payDays); else doc.expiry_date = st.expiry || null;
@@ -805,7 +848,11 @@
           const step = { monthly: 1, quarterly: 3, yearly: 12 }[st.every];
           const d = new Date(st.date + "T12:00:00"); d.setMonth(d.getMonth() + step);
           await rows(sb().from("biz_recurring").insert({ business_id: S.bizId, customer_id: st.customer_id, every: st.every, next_run: iso(d), pay_within_days: st.payDays,
-            auto_send: false, name: used[0].name, template: { lines: doc.lines, subject: doc.subject, discount_type: doc.discount_type, discount_value: doc.discount_value, shipping_kobo: doc.shipping_kobo, adjustment_kobo: doc.adjustment_kobo, notes: doc.notes, terms: doc.terms } }));
+            auto_send: false, name: used[0].name, template: { lines: doc.lines, subject: doc.subject, pay_details: doc.pay_details, discount_type: doc.discount_type, discount_value: doc.discount_value, shipping_kobo: doc.shipping_kobo, adjustment_kobo: doc.adjustment_kobo, notes: doc.notes, terms: doc.terms } }));
+        }
+        if (isInv && st.pay.trim() && !payAccounts().some((a) => a.trim() === st.pay.trim()) && !payAccounts().length) {
+          const upd = { bank_details: st.pay.trim() }; if ("pay_accounts" in S.biz) upd.pay_accounts = [st.pay.trim()];
+          try { await rows(sb().from("businesses").update(upd).eq("id", S.bizId).select()); Object.assign(S.biz, upd); } catch (e) { /* the invoice is saved; the account just isn't remembered */ }
         }
         dropDraft(); close();
         await loadAll();
@@ -1550,9 +1597,23 @@
       <label for="bzsP">Phone</label><input id="bzsP" value="${esc(b.phone || "")}" inputmode="tel">
       <label for="bzsE">Email</label><input id="bzsE" value="${esc(b.email || "")}" inputmode="email">
       <label for="bzsA">Address</label><textarea id="bzsA" rows="2">${esc(b.address || "")}</textarea>
-      <label for="bzsB">How customers pay you</label><textarea id="bzsB" rows="3" placeholder="Bank name, account name and account number">${esc(b.bank_details || "")}</textarea>
+      <h5 class="bz-h5">How customers pay you</h5>
+      <p class="fine">Shows on invoices, never on quotes.${"pay_accounts" in b || E().preview ? " The first is your default; you can pick another on each invoice." : ""}</p>
+      <div id="bzsAccts"></div>
+      <button class="bz-link" id="bzsAcctAdd" type="button" ${"pay_accounts" in b || E().preview ? "" : "hidden"}>${svg(P.plus, 15)} Add another account</button>
       <label for="bzsNote">Note on every invoice <span class="opt">optional</span></label><textarea id="bzsNote" rows="2" placeholder="e.g. Thank you for your business">${esc(b.default_note || "")}</textarea>
-      <label for="bzsSig">Signed by <span class="opt">optional</span></label><input id="bzsSig" value="${esc(b.signatory_name || "")}">
+      ${"signature_path" in b || E().preview ? `<h5 class="bz-h5">Signature and stamp</h5>
+      <p class="fine">Printed at the bottom of your invoices, quotes and receipts.</p>
+      <div class="bz-brand"><div class="bz-logobox bz-signbox" id="bzsSigBox"></div>
+        <div class="bz-brandbtns"><button class="bz-btn sm" id="bzsSigDraw" type="button">${svg(P.pen, 15)} Sign on screen</button>
+          <label class="bz-btn sm" for="bzsSigUp">${svg(P.plus, 15)} Upload photo</label><input type="file" id="bzsSigUp" accept="image/*" hidden>
+          <button class="bz-link danger" id="bzsSigX" type="button" hidden>Remove</button></div></div>` : ""}
+      <label for="bzsSig">${"signature_path" in b || E().preview ? "Name under it" : "Signed by"} <span class="opt">optional</span></label><input id="bzsSig" value="${esc(b.signatory_name || "")}" placeholder="e.g. Adaeze Okafor, Director">
+      ${"stamp_path" in b || E().preview ? `<label>Company stamp <span class="opt">optional</span></label>
+      <div class="bz-brand"><div class="bz-logobox bz-stampbox" id="bzsStampBox"></div>
+        <div class="bz-brandbtns"><label class="bz-btn sm" for="bzsStampUp">${svg(P.plus, 15)} <span id="bzsStampLbl">Upload stamp</span></label><input type="file" id="bzsStampUp" accept="image/*" hidden>
+          <button class="bz-link danger" id="bzsStampX" type="button" hidden>Remove</button></div></div>
+      <p class="fine">A clear photo of the stamp or signature on white paper works. Egom removes the paper so only the ink shows.</p>` : ""}
       <h5 class="bz-h5">Numbering</h5>
       <div class="bz-2col"><div><label for="bzsIp">Invoice prefix</label><input id="bzsIp" value="${esc(b.invoice_prefix)}"></div><div><label for="bzsIn">Next number</label><input id="bzsIn" inputmode="numeric" value="${b.invoice_next}"></div></div>
       <div class="bz-2col"><div><label for="bzsQp">Quote prefix</label><input id="bzsQp" value="${esc(b.quote_prefix)}"></div><div><label for="bzsQn">Next number</label><input id="bzsQn" inputmode="numeric" value="${b.quote_next}"></div></div>
@@ -1584,15 +1645,43 @@
     $("bzsFromLogo").onclick = async () => { const c = await logoColour(brand.logo); if (c) { brand.color = c; $("bzsCol").value = c; paintBrand(); } else E().toast("Couldn't find a clear colour in the logo"); };
     paintBrand();
     $("bzsN").addEventListener("input", paintBrand);
+    // accounts
+    const accts = payAccounts().slice(); if (!accts.length) accts.push("");
+    const readAccts = () => document.querySelectorAll("[data-ac]").forEach((t) => { accts[+t.dataset.ac] = t.value; });
+    const paintAccts = () => {
+      $("bzsAccts").innerHTML = accts.map((a, i) => `<div class="bz-acct"><div class="bz-row"><small class="bz-acctlbl">${i === 0 ? "Default" : "Account " + (i + 1)}</small>
+        <span class="bz-row bz-gap">${i > 0 ? `<button class="bz-link" type="button" data-acdef="${i}">Make default</button>` : ""}${accts.length > 1 ? `<button class="bz-link danger" type="button" data-acx="${i}">Remove</button>` : ""}</span></div>
+        <textarea data-ac="${i}" rows="3" aria-label="${i === 0 ? "Default account" : "Account " + (i + 1)}" placeholder="Bank name, account name and account number">${esc(a)}</textarea></div>`).join("");
+      document.querySelectorAll("[data-acx]").forEach((x) => x.onclick = () => { readAccts(); accts.splice(+x.dataset.acx, 1); paintAccts(); });
+      document.querySelectorAll("[data-acdef]").forEach((x) => x.onclick = () => { readAccts(); const [m] = accts.splice(+x.dataset.acdef, 1); accts.unshift(m); paintAccts(); });
+    };
+    paintAccts();
+    $("bzsAcctAdd").onclick = () => { readAccts(); if (accts.length >= 6) return E().toast("Up to 6 accounts"); accts.push(""); paintAccts(); const t = document.querySelector(`[data-ac="${accts.length - 1}"]`); if (t) t.focus(); };
+    // signature and stamp
+    const ink = { sig: b.signature_path || null, stamp: b.stamp_path || null };
+    const paintInk = () => {
+      if ($("bzsSigBox")) { $("bzsSigBox").innerHTML = ink.sig ? `<img src="${esc(ink.sig)}" alt="Your signature">` : `<span>No signature yet</span>`; $("bzsSigX").hidden = !ink.sig; }
+      if ($("bzsStampBox")) { $("bzsStampBox").innerHTML = ink.stamp ? `<img src="${esc(ink.stamp)}" alt="Your stamp">` : `<span>No stamp yet</span>`; $("bzsStampX").hidden = !ink.stamp; $("bzsStampLbl").textContent = ink.stamp ? "Change stamp" : "Upload stamp"; }
+    };
+    paintInk();
+    const upInk = (key, max) => async (e) => { const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+      if (f.size > 12e6) return E().toast("That photo is too large. Use one under 12 MB.");
+      try { ink[key] = await inkImage(await readAsDataURL(f), max[0], max[1]); paintInk(); } catch (err) { E().toast(err.message); } };
+    if ($("bzsSigUp")) { $("bzsSigUp").onchange = upInk("sig", [520, 200]); $("bzsSigX").onclick = () => { ink.sig = null; paintInk(); };
+      $("bzsSigDraw").onclick = () => signPad((url) => { ink.sig = url; paintInk(); }); }
+    if ($("bzsStampUp")) { $("bzsStampUp").onchange = upInk("stamp", [360, 360]); $("bzsStampX").onclick = () => { ink.stamp = null; paintInk(); }; }
     const ex = () => { const pad = +$("bzsPad").value || 4; $("bzsEx").textContent = "Next invoice: " + $("bzsIp").value + String(Math.max(1, parseInt($("bzsIn").value, 10) || 1)).padStart(pad, "0"); };
     ["bzsIp", "bzsIn", "bzsPad"].forEach((i) => $(i).oninput = ex);
     $("bzsSave").onclick = async () => {
       const row = { name: $("bzsN").value.trim() || b.name, phone: $("bzsP").value.trim() || null, email: $("bzsE").value.trim() || null, address: $("bzsA").value.trim() || null,
-        bank_details: $("bzsB").value.trim() || null, default_note: $("bzsNote").value.trim() || null, signatory_name: $("bzsSig").value.trim() || null,
+        bank_details: (readAccts(), accts.map((a) => a.trim()).filter(Boolean)[0] || null), default_note: $("bzsNote").value.trim() || null, signatory_name: $("bzsSig").value.trim() || null,
         invoice_prefix: $("bzsIp").value, invoice_next: Math.max(1, parseInt($("bzsIn").value, 10) || 1),
         quote_prefix: $("bzsQp").value, quote_next: Math.max(1, parseInt($("bzsQn").value, 10) || 1), number_pad: +$("bzsPad").value || 4,
         logo_path: brand.logo, brand_color: brand.color, updated_at: new Date().toISOString() };
       if ("logo_scale" in b) row.logo_scale = brand.scale;
+      if ("pay_accounts" in b) row.pay_accounts = accts.map((a) => a.trim()).filter(Boolean);
+      if ("signature_path" in b) row.signature_path = ink.sig;
+      if ("stamp_path" in b) row.stamp_path = ink.stamp;
       busy("bzsSave", true);
       try { const saved = await rows(sb().from("businesses").update(row).eq("id", b.id).select()); Object.assign(S.biz, saved[0] || row); close(); draw(); E().toast("Saved"); }
       catch (e) { busy("bzsSave", false); E().toast(e.message); }
@@ -1626,10 +1715,10 @@
         <div class="t"><span>Total</span><span>${K(d.total_kobo)}</span></div>
         ${isInv && d.paid_kobo ? `<div><span>Paid</span><span>−${K(d.paid_kobo)}</span></div><div class="t"><span>Balance</span><span>${K(bal)}</span></div>` : ""}
       </section>
-      ${b.bank_details && isInv ? `<section class="bz-pnote"><small>How to pay</small><p>${esc(b.bank_details).replace(/\n/g, "<br>")}</p></section>` : ""}
+      ${isInv && (d.pay_details !== undefined ? d.pay_details : b.bank_details) ? `<section class="bz-pnote"><small>How to pay</small><p>${esc(d.pay_details !== undefined ? d.pay_details : b.bank_details).replace(/\n/g, "<br>")}</p></section>` : ""}
       ${d.notes ? `<section class="bz-pnote"><p>${esc(d.notes).replace(/\n/g, "<br>")}</p></section>` : ""}
       ${d.terms ? `<section class="bz-pnote"><small>Terms</small><p>${esc(d.terms).replace(/\n/g, "<br>")}</p></section>` : ""}
-      ${b.signatory_name ? `<p class="bz-psig">${esc(b.signatory_name)}</p>` : ""}
+      ${signBlock(b)}
       <footer>Made with Egom · egom.ng</footer></article>`;
   }
   /* ---------------- RECEIPTS: proof of payment for the customer ---------------- */
@@ -1691,12 +1780,18 @@
         <div class="t"><span>Total received</span><span>${K(d.total_kobo)}</span></div>
       </section>
       <section class="bz-pnote"><p>Thank you for your payment.</p></section>
-      ${b.signatory_name ? `<p class="bz-psig">${esc(b.signatory_name)}</p>` : ""}
+      ${signBlock(b)}
       <footer>Made with Egom · egom.ng</footer></article>`;
+  }
+  // Signature, name and company stamp at the foot of invoices, quotes and receipts
+  function signBlock(b) {
+    if (!b.signature_path && !b.stamp_path && !b.signatory_name) return "";
+    return `<section class="bz-psign">${b.stamp_path ? `<img class="bz-pstamp" src="${esc(b.stamp_path)}" alt="Company stamp">` : ""}
+      <div class="bz-psigwrap">${b.signature_path ? `<img class="bz-psigimg" src="${esc(b.signature_path)}" alt="Signature"><i class="bz-psigline"></i>` : ""}${b.signatory_name ? `<p class="bz-psig">${esc(b.signatory_name)}</p>` : ""}</div></section>`;
   }
   function printDoc(kind, d, ls) {
     const doc = { kind, number: d.number, date: d.date, due_date: kind === "invoice" ? d.due_date : d.expiry_date, status: d.status,
-      subject: d.subject, notes: d.notes, terms: d.terms, subtotal_kobo: d.subtotal_kobo, discount_kobo: d.discount_kobo, shipping_kobo: d.shipping_kobo,
+      subject: d.subject, notes: d.notes, terms: d.terms, ...(kind === "invoice" ? { pay_details: invPay(d) } : {}), subtotal_kobo: d.subtotal_kobo, discount_kobo: d.discount_kobo, shipping_kobo: d.shipping_kobo,
       adjustment_kobo: d.adjustment_kobo, total_kobo: d.total_kobo, paid_kobo: d.paid_kobo || 0, business: S.biz, customer: cust(d.customer_id), lines: ls };
     showPrint(doc, true);
   }
@@ -1748,6 +1843,57 @@
   function loadImg(src) { return new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = () => rej(new Error("That file isn't an image Egom can read. Try a PNG or JPG.")); im.src = src; }); }
   const readAsDataURL = (f) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(new Error("Couldn't read that file.")); r.readAsDataURL(f); });
   // Shrink the logo to at most 600 × 240 px, keeping a clear background, and keep it small enough to store.
+  // A signature or stamp: take away the paper (or keep a see-through background), trim, and keep it small.
+  async function inkImage(src, maxW, maxH) {
+    const im = await loadImg(src);
+    const W = im.naturalWidth || 600, H = im.naturalHeight || 240, k = Math.min(1, 1400 / W, 1400 / H);
+    const w = Math.max(1, Math.round(W * k)), h = Math.max(1, Math.round(H * k));
+    const cv = document.createElement("canvas"); cv.width = w; cv.height = h;
+    const c = cv.getContext("2d"); c.drawImage(im, 0, 0, w, h);
+    const img = c.getImageData(0, 0, w, h), d = img.data;
+    let clear = 0; for (let i = 3; i < d.length; i += 16) if (d[i] < 16) clear++;
+    if (clear < d.length / 16 * 0.02) {   // a photo on paper: anything close to the paper colour becomes see-through
+      const lum = (i) => 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+      const samp = []; for (let i = 0; i < d.length; i += 4 * 37) samp.push(lum(i)); samp.sort((a, b2) => a - b2);
+      const paper = samp[Math.floor(samp.length * 0.85)] || 255, span = Math.max(60, paper * 0.5);
+      for (let i = 0; i < d.length; i += 4) {
+        const a = Math.max(0, Math.min(1, (paper - 22 - lum(i)) / span * 1.7));
+        if (a <= 0.04) { d[i + 3] = 0; continue; }
+        d[i + 3] = Math.round(255 * a);
+        const dk = 0.75; d[i] *= dk; d[i + 1] *= dk; d[i + 2] *= dk;   // a little darker, so faint ink still prints
+      }
+      c.putImageData(img, 0, 0);
+    }
+    const crop = trimBox(await loadImg(cv.toDataURL("image/png")));
+    for (const sc of [1, 0.75, 0.55]) {
+      const kk = Math.min(1, maxW * sc / crop.w, maxH * sc / crop.h), ow = Math.max(1, Math.round(crop.w * kk)), oh = Math.max(1, Math.round(crop.h * kk));
+      const o = document.createElement("canvas"); o.width = ow; o.height = oh;
+      o.getContext("2d").drawImage(crop.src, crop.x, crop.y, crop.w, crop.h, 0, 0, ow, oh);
+      for (const out of [o.toDataURL("image/png"), o.toDataURL("image/webp", 0.9)]) if (out.length <= 380000 && out.startsWith("data:image/")) return out;
+    }
+    throw new Error("Couldn't make that image small enough. Try a closer photo.");
+  }
+  // Sign with a finger or mouse
+  function signPad(done) {
+    const back = stashSheet();
+    let saved = false;
+    const close = sheet("bzsg", "Sign here", `<p class="fine">Sign inside the box with your finger.</p>
+      <div class="bz-padwrap"><canvas id="bzsgPad" aria-label="Signature pad"></canvas><i class="bz-padline"></i></div>
+      <div class="bz-foot"><button class="bz-btn" id="bzsgClear" type="button">Clear</button><button class="bz-btn primary" id="bzsgOk" type="button">Use this signature</button></div>`, () => { back(); if (saved) done(saved); });
+    const cv = $("bzsgPad"), r = cv.getBoundingClientRect(), dpr = Math.min(3, window.devicePixelRatio || 1);
+    cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr);
+    const g = cv.getContext("2d"); g.scale(dpr, dpr); g.lineCap = "round"; g.lineJoin = "round"; g.strokeStyle = "#0E1A3A"; g.lineWidth = 2.6;
+    let down = false, last = null, inked = false;
+    const pt = (e) => { const b2 = cv.getBoundingClientRect(); return [e.clientX - b2.left, e.clientY - b2.top]; };
+    cv.onpointerdown = (e) => { down = true; last = pt(e); cv.setPointerCapture(e.pointerId); g.beginPath(); g.arc(last[0], last[1], 1.2, 0, 7); g.fillStyle = g.strokeStyle; g.fill(); inked = true; e.preventDefault(); };
+    cv.onpointermove = (e) => { if (!down) return; const p = pt(e); g.beginPath(); g.moveTo(last[0], last[1]); g.lineTo(p[0], p[1]); g.stroke(); last = p; inked = true; e.preventDefault(); };
+    cv.onpointerup = cv.onpointercancel = () => { down = false; };
+    $("bzsgClear").onclick = () => { g.clearRect(0, 0, cv.width, cv.height); inked = false; };
+    $("bzsgOk").onclick = async () => {
+      if (!inked) return E().toast("Sign in the box first");
+      try { saved = await inkImage(cv.toDataURL("image/png"), 520, 200); close(); } catch (err) { E().toast(err.message); }
+    };
+  }
   async function shrinkLogo(file) {
     if (file.size > 8e6) throw new Error("That image is too large. Use one under 8 MB.");
     const im = await loadImg(await readAsDataURL(file));
@@ -1944,6 +2090,11 @@
 .bz-sheet.tall{max-height:94vh}
 .bz-sheet h4{font-family:var(--display);letter-spacing:-.01em}
 .bz-sh{margin-bottom:4px}
+.bz-acct{margin-top:10px}.bz-acct textarea{margin-top:4px}.bz-acctlbl{font-weight:700;color:var(--muted)}
+.bz-signbox,.bz-stampbox{background:#fff}.bz-stampbox{height:96px;width:110px}
+.bz-padwrap{position:relative;background:#fff;border:1px solid var(--line);border-radius:16px;margin:10px 0;touch-action:none}
+.bz-padwrap canvas{display:block;width:100%;height:200px;touch-action:none;cursor:crosshair}
+.bz-padline{position:absolute;left:24px;right:24px;bottom:46px;border-top:1px dashed #B8BDC2;pointer-events:none}
 .bz-subj{margin:4px 0 0;font-size:14px;opacity:.85}
 .bz-adjhint{display:block;font-size:11px;color:var(--muted)}
 .bz-pm{display:inline-flex;border:1px solid var(--line);border-radius:12px;overflow:hidden;flex:0 0 auto}
@@ -2008,6 +2159,13 @@
 .bz-sheet select#bzeDt{width:auto}
 .bz-line{display:flex;flex-direction:column;gap:8px;padding:12px;margin-bottom:10px;border-radius:16px;background:var(--bg);border:1px solid var(--line)}
 .bz-line input{border:1px solid var(--line)}
+.bz-lhead{display:flex;align-items:center;gap:8px;margin:-4px -4px 0;padding:2px 2px 2px 6px;border-radius:10px;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
+.bz-lhead small{flex:1;font-weight:700;color:var(--muted)}
+.bz-gripdots{color:var(--muted);letter-spacing:-3px;font-weight:700;font-size:15px;line-height:1}
+.bz-lbtns{gap:4px}.bz-lbtns .bz-icon:disabled{opacity:.3}
+.bz-line.shifting{transition:transform .15s ease}
+.bz-line.lifting{position:relative;z-index:5;box-shadow:0 14px 34px rgba(0,0,0,.28);border-color:var(--accent);cursor:grabbing}
+.bz-movehint{margin:-4px 0 8px}
 .bz-desc{font-size:13px!important;padding:8px 10px!important;line-height:1.4;resize:none!important;overflow:hidden;min-height:36px;border:1px solid var(--line);background:var(--bg);border-radius:12px;font-family:inherit;color:inherit;align-self:flex-start}
 .bz-line .bz-row:has(.bz-desc){align-items:flex-start}.bz-line .bz-row:has(.bz-desc) .bz-amt{padding-top:9px}
 .bz-amt{font-variant-numeric:tabular-nums;white-space:nowrap}
@@ -2081,6 +2239,12 @@ body.bz-printing.bz-shared>*:not(#bzPrint):not(#sheetRoot){display:none!importan
 .bz-ptot .t{border-top:1px solid #0E0E0E;margin-top:4px;padding-top:8px;font-weight:700;font-size:15px}
 .bz-pnote{margin-top:20px;padding:12px 14px;border-radius:10px;background:#F5F5F2}.bz-pnote small{color:#5F6368;font-size:11px;text-transform:uppercase;letter-spacing:.08em}.bz-pnote p{margin:4px 0 0}
 .bz-psig{margin-top:28px;font-weight:700}
+.bz-psign{display:flex;justify-content:flex-end;align-items:flex-end;gap:22px;margin-top:30px;break-inside:avoid}
+.bz-psign .bz-psig{margin:6px 0 0}
+.bz-psigwrap{display:flex;flex-direction:column;align-items:flex-start;min-width:170px}
+.bz-psigimg{max-height:64px;max-width:210px;object-fit:contain;display:block}
+.bz-psigline{display:block;width:100%;border-top:1px solid #9AA0A6;margin-top:2px}
+.bz-pstamp{max-height:112px;max-width:132px;object-fit:contain;opacity:.95}
 .bz-paper footer{margin-top:28px;padding-top:12px;border-top:1px solid #EAEAE6;color:#8A8F94;font-size:11px;text-align:center}
 @media (max-width:560px){.bz-paper{padding:24px 18px}.bz-pmeta{grid-template-columns:1fr 1fr}.bz-pdue{grid-column:1/-1}.bz-paper header{flex-direction:column}.bz-ptitle{text-align:left}}
 @media print{
