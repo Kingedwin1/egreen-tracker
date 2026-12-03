@@ -86,6 +86,11 @@
   async function rows(q) { const { data, error } = await q; if (error) throw new Error(cleanErr(error.message)); return data || []; }
 
   async function loadAll() {
+    // The business id is kept on this phone, so opening doesn't wait for an extra trip to look it up
+    const uid = (E().session && E().session.user && E().session.user.id) || "";
+    const idKey = "egom-bizid-" + uid;
+    if (!S.bizId && uid && !E().preview) { try { S.bizId = localStorage.getItem(idKey) || null; } catch (e) { /* private mode */ } }
+    const remembered = !!S.bizId;
     if (!S.bizId) S.bizId = await rpc("biz_ensure_business", { p_name: null });
     const b = S.bizId;
     // the month's report is fetched at the same time as everything else, not after
@@ -103,8 +108,11 @@
       rows(sb().from("biz_purchases").select("*").eq("business_id", b).order("date", { ascending: false }).limit(2000)),
       rows(sb().from("biz_vendor_payments").select("*").eq("business_id", b).order("date", { ascending: false }).limit(5000)),
     ]);
+    if (!biz[0] && remembered) { S.bizId = null; try { localStorage.removeItem(idKey); } catch (e) { /* */ } return loadAll(); }   // the kept id is out of date
+    if (uid && !E().preview) { try { localStorage.setItem(idKey, b); } catch (e) { /* private mode */ } }
     Object.assign(S, { biz: biz[0], customers, items, invoices, quotes, payments, allocations, vendors, purchases, vpays });
     await reportP;
+    if (window.egomMark) window.egomMark("bizdata");
     S.ready = true;
   }
   function periodRange() {
@@ -244,6 +252,7 @@
   }
   function draw() {
     if (!S.active) return;
+    if (window.egomMark && S.ready) window.egomMark("ready");
     if (!["home", "expenses", "categories", "docs", "quotes", "more", "customers", "items", "reports", "banks", "team", "purchases", "vendors"].includes(S.tab)) S.tab = "home";
     document.querySelectorAll("#tabbar .bz-tab").forEach((b) => b.classList.toggle("on", b.dataset.bt === tabOf(S.tab)));
     const v = $("view");
@@ -958,16 +967,21 @@
     return `
       <div class="bz-row bz-head"><h2>Customers</h2><button class="bz-btn primary sm" id="bzNewCust" type="button">${svg(P.plus, 16)} New</button></div>
       ${S.customers.length > 6 ? `<div class="bz-search">${svg(P.search, 18)}<input id="bzcQ" value="${esc(S.custQuery)}" placeholder="Search by name or phone" aria-label="Search customers"></div>` : ""}
-      ${list.length ? bzTable([["Name"], ["Company"], ["Phone"], ["Email"], ["Invoices", 1], ["Owes you", 1]], list.map((c) => `<tr class="bz-tr" tabindex="0" data-c="${c.id}"><td class="strong"><span class="bz-tname"><span class="bz-av sm">${esc(initials(c.name))}</span>${esc(c.name)}</span></td><td>${esc(c.company || "—")}</td><td>${esc(c.phone || "—")}</td><td>${esc(c.email || "—")}</td><td class="r">${S.invoices.filter((i) => i.customer_id === c.id && i.status !== "void").length || "—"}</td><td class="r ${lateBy.has(c.id) ? "bz-late" : ""}">${owedBy.get(c.id) ? K(owedBy.get(c.id)) : "—"}</td></tr>`).join("")) : ""}
+      <div id="bzcList">${list.length ? bzTable([["Name"], ["Company"], ["Phone"], ["Email"], ["Invoices", 1], ["Owes you", 1]], list.map((c) => `<tr class="bz-tr" tabindex="0" data-c="${c.id}"><td class="strong"><span class="bz-tname"><span class="bz-av sm">${esc(initials(c.name))}</span>${esc(c.name)}</span></td><td>${esc(c.company || "—")}</td><td>${esc(c.phone || "—")}</td><td>${esc(c.email || "—")}</td><td class="r">${S.invoices.filter((i) => i.customer_id === c.id && i.status !== "void").length || "—"}</td><td class="r ${lateBy.has(c.id) ? "bz-late" : ""}">${owedBy.get(c.id) ? K(owedBy.get(c.id)) : "—"}</td></tr>`).join("")) : ""}
       ${list.length ? `<section class="gcard bz-card bz-docs bz-cardsonly">${list.map((c) => `<button class="bz-doc" type="button" data-c="${c.id}"><span class="bz-av">${esc(initials(c.name))}</span>
         <span class="bz-grow"><b>${esc(c.name)}</b><small>${esc([c.company, c.phone].filter(Boolean).join(" · ") || "No phone yet")}</small></span>
         <span class="bz-end">${owedBy.get(c.id) ? `<b class="${lateBy.has(c.id) ? "bz-late" : ""}">${K(owedBy.get(c.id))}</b><small>owes you</small>` : ""}</span></button>`).join("")}</section>`
-        : `<div class="bz-empty">${S.customers.length ? "No one matches that." : "No customers yet. Add the people and companies you bill."}</div>`}`;
+        : `<div class="bz-empty">${S.customers.length ? "No one matches that." : "No customers yet. Add the people and companies you bill."}</div>`}</div>`;
   }
   const initials = (n) => String(n || "?").trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join("").toUpperCase();
   function wireCustomers() {
     $("bzNewCust").onclick = () => openCustomerForm(null, () => draw());
-    if ($("bzcQ")) $("bzcQ").oninput = (e) => { S.custQuery = e.target.value; const pos = e.target.selectionStart; draw(); const el = $("bzcQ"); el.focus(); el.setSelectionRange(pos, pos); };
+    // Typing only refreshes the list, so the search box (and the phone's keyboard) stays put
+    if ($("bzcQ")) $("bzcQ").oninput = (e) => { S.custQuery = e.target.value; const box = document.createElement("div"); box.innerHTML = customersView();
+      $("bzcList").replaceWith(box.querySelector("#bzcList")); wireCustRows(); };
+    wireCustRows();
+  }
+  function wireCustRows() {
     document.querySelectorAll("[data-c]").forEach((b) => b.onclick = () => openCustomer(b.dataset.c));
   }
   function openCustomer(id) {
@@ -1137,16 +1151,18 @@
       <div class="bz-row bz-head"><h2>Items</h2><button class="bz-btn primary sm" id="bzNewItem" type="button">${svg(P.plus, 16)} New item</button></div>
       <p class="fine" style="margin:-4px 4px 0">Save what you sell once. Pick it on an invoice or quote and the price fills in.</p>
       ${S.items.length > 6 ? `<div class="bz-search">${svg(P.search, 18)}<input id="bziQ" value="${esc(S.itemQuery || "")}" placeholder="Search items" aria-label="Search items"></div>` : ""}
-      ${list.length ? `<section class="gcard bz-card bz-docs">${list.map((i) => `<button class="bz-doc" type="button" data-item="${i.id}">
+      <div id="bziList">${list.length ? `<section class="gcard bz-card bz-docs">${list.map((i) => `<button class="bz-doc" type="button" data-item="${i.id}">
         <span class="bz-qc" style="width:40px;height:40px">${svg(P.box, 19)}</span>
         <span class="bz-grow"><b>${esc(i.name)}</b><small>${esc(i.description || (i.unit ? "Per " + i.unit : "No description"))}</small></span>
         <span class="bz-end"><b>${K2(i.rate_kobo)}</b>${i.unit ? `<small>per ${esc(i.unit)}</small>` : ""}</span></button>`).join("")}</section>`
-        : `<div class="bz-empty">${S.items.length ? "Nothing matches that." : "No items yet. Add the products and services you sell, with their prices."}</div>`}`;
+        : `<div class="bz-empty">${S.items.length ? "Nothing matches that." : "No items yet. Add the products and services you sell, with their prices."}</div>`}</div>`;
   }
   function wireItems() {
     $("bzNewItem").onclick = () => openItemForm(null);
-    if ($("bziQ")) $("bziQ").oninput = (e) => { S.itemQuery = e.target.value; const pos = e.target.selectionStart; draw(); const el = $("bziQ"); el.focus(); el.setSelectionRange(pos, pos); };
-    document.querySelectorAll("[data-item]").forEach((b) => b.onclick = () => openItemForm(S.items.find((x) => x.id === b.dataset.item)));
+    const wireRows = () => document.querySelectorAll("[data-item]").forEach((b) => b.onclick = () => openItemForm(S.items.find((x) => x.id === b.dataset.item)));
+    if ($("bziQ")) $("bziQ").oninput = (e) => { S.itemQuery = e.target.value; const box = document.createElement("div"); box.innerHTML = itemsView();
+      $("bziList").replaceWith(box.querySelector("#bziList")); wireRows(); };
+    wireRows();
   }
   function openItemForm(it) {
     const ex = it || {};
@@ -2257,5 +2273,5 @@ body.bz-printing.bz-shared>*:not(#bzPrint):not(#sheetRoot){display:none!importan
     document.head.appendChild(s);
   }
 
-  window.EgomBusiness = { render, leave, refresh, showShared, calendarExtras, openDoc: (id) => (S.purchases.some((p) => p.id === id) ? openPurchase(id) : openInvoice(id)), ensureLoaded: () => (S.ready ? Promise.resolve() : (S.loading || (S.loading = loadAll().then(() => { S.loading = null; })))), _state: S, _totals: totals, _toKobo: toKobo };
+  window.EgomBusiness = { render, leave, refresh, showShared, calendarExtras, openDoc: (id) => (S.purchases.some((p) => p.id === id) ? openPurchase(id) : openInvoice(id)), ensureLoaded: () => (S.ready ? Promise.resolve() : (S.loading || (S.loading = loadAll().then(() => { S.loading = null; if (S.active) draw(); }, (e) => { S.loading = null; if (S.active) { S.error = e.message; render(); } throw e; })))), _state: S, _totals: totals, _toKobo: toKobo };
 })();

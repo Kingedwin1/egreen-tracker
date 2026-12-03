@@ -2001,9 +2001,10 @@ async function load() {
   const pending = prefetch || fetchData(); prefetch = null;
   const [{ data, error }, b] = await pending;
   if (error) { if (!rowsLoaded) { banner("Couldn't load your expenses: " + error.message); rows = []; } }
-  else { const all = data || []; teamWaiting = all.filter((r) => r.review === "waiting"); rows = all.filter((r) => !r.review); rowsLoaded = true; lastSig = rowsSig(); }
+  else { const all = data || []; teamWaiting = all.filter((r) => r.review === "waiting"); rows = all.filter((r) => !r.review); rowsLoaded = true; lastSig = rowsSig(); markOpen("records"); }
   if (!b.error) { budgets = {}; (b.data || []).forEach((x) => { budgets[x.space + "|" + x.category] = Number(x.monthly_limit) || 0; }); }
   render();
+  if (ledger !== "business") markOpen("ready");
   saveSnap();
   warmBusiness();
   loadTeams().then(() => { if (isTeamLedger() || teams.length || teamWaiting.length) render(); checkJoin(); });
@@ -2065,7 +2066,24 @@ async function refreshIfChanged() {
 }
 
 /* App updates: when a new version is on egom.ng, switch to it the next time you come back to the app */
-const BUILD = "8f03fa8d0248";
+const BUILD = "747ea206c70d";
+// How long opening took, step by step (kept on this phone only, shown at the bottom of Account)
+const openTimes = { at: Date.now() }; let openSaved = false;
+function markOpen(step) {
+  if (openSaved || openTimes[step] != null) return;
+  openTimes[step] = Math.round(performance.now());
+  if (step === "ready") { openSaved = true; openTimes.side = ledger === "business" ? "business" : "personal";
+    try { const l = JSON.parse(localStorage.getItem("egom-timing") || "[]"); l.unshift(openTimes); localStorage.setItem("egom-timing", JSON.stringify(l.slice(0, 5))); } catch {} }
+}
+window.egomMark = markOpen;
+function openTimeLine() {
+  let l = []; try { l = JSON.parse(localStorage.getItem("egom-timing") || "[]"); } catch {}
+  const t = l[0]; if (!t || !t.ready) return "";
+  const sec = (ms) => (ms / 1000).toFixed(1) + "s";
+  const parts = [["library", "app"], ["session", "sign-in"], ["profile", "profile"], ["records", "records"], ["bizcode", "business code"], ["bizdata", "business data"]]
+    .filter(([k]) => t[k] != null).map(([k, n]) => n + " " + sec(t[k]));
+  return `Last opening (${t.side}): ${sec(t.ready)} · ${parts.join(" · ")}`;
+}
 let updateWaiting = false;
 async function checkForUpdate() {
   if (demo || BUILD.startsWith("__") || !location.pathname.startsWith("/app")) return;
@@ -2341,7 +2359,7 @@ function render() {
     shareEgom();
     if (window.EgomBusiness) return window.EgomBusiness.render();
     $("view").innerHTML = `<div class="bz-empty" style="padding:40px 16px;text-align:center;color:var(--muted)">Opening your business books…</div>`;
-    loadBusiness().then(() => { if (ledger === "business") render(); })
+    loadBusiness().then(() => { markOpen("bizcode"); if (ledger === "business") render(); })
       .catch((e) => { $("view").innerHTML = `<div style="padding:40px 16px;text-align:center;color:var(--muted)">${esc(e.message)}<br><button class="btn" id="bizRetry" style="margin-top:12px">Try again</button></div>`; $("bizRetry").onclick = () => render(); });
     return;
   }
@@ -2354,7 +2372,7 @@ function render() {
 }
 
 /* ============ Egom Business (business.js): invoices, quotes, customers, reports ============ */
-const BIZ_VERSION = "28";   // raise with every business.js update so phones fetch the new copy
+const BIZ_VERSION = "30";   // raise with every business.js update so phones fetch the new copy
 let bizLoading = null;
 function loadBusiness() {
   if (window.EgomBusiness) return Promise.resolve(window.EgomBusiness);
@@ -2373,6 +2391,7 @@ function shareEgom() {
   window.EGOM = {
     _egom: true,
     get sb() { return sb || (demo && window.MockEgom ? window.MockEgom.sb : null); },
+    get session() { return session; },
     get ym() { return ym; },
     get preview() { return !!demo; },
     toast, icon,
@@ -3687,7 +3706,16 @@ $("prevM").onclick = () => { ym = ymShift(ym, -1); selDay = null; render(); };
 $("nextM").onclick = () => { ym = ymShift(ym, 1); selDay = null; render(); };
 // refresh lives in the account sheet now
 $("tabbar").addEventListener("click", (e) => { const b = e.target.closest("button[data-t]"); if (!b) return; tab = b.dataset.t; catSel = null; if (tab !== "tx") { catFilter = null; selDay = null; } saveUi(); render(); window.scrollTo(0, 0); });
-window.addEventListener("resize", () => { clearTimeout(window.__r); window.__r = setTimeout(render, 150); });
+// Redraw only when the width changes (phone turned, window resized). On Android the keyboard makes the page shorter,
+// and redrawing then would replace the box being typed in and close the keyboard again.
+let lastW = window.innerWidth;
+window.addEventListener("resize", () => {
+  if (window.innerWidth === lastW) return;
+  const typing = document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
+  if (typing && Math.abs(window.innerWidth - lastW) < 80) return;
+  lastW = window.innerWidth;
+  clearTimeout(window.__r); window.__r = setTimeout(render, 150);
+});
 
 /* ============ ACCOUNT: sign up / sign in, onboarding, WhatsApp link, settings ============ */
 const fmtPhone = (d) => { d = String(d || "").replace(/\D/g, ""); return d.length === 13 ? `+${d.slice(0, 3)} ${d.slice(3, 6)} ${d.slice(6, 9)} ${d.slice(9)}` : "+" + d; };
@@ -3923,7 +3951,7 @@ async function loadProfile() {
   return profile;
 }
 async function afterSignIn() {
-  try { await loadProfile(); } catch (e) {
+  try { await loadProfile(); markOpen("profile"); } catch (e) {
     // No internet: keep showing the saved copy rather than an error
     if (quickPainted && !navigator.onLine || quickPainted && /fetch|network|load failed/i.test(String(e.message || e))) { toast("No connection. Showing your last saved records."); return; }
     return showAuth(`<h2 class="step-h">Something went wrong</h2><p class="step-p">${esc(e.message || e)}</p><button class="btn primary big" onclick="location.reload()">Try again</button>`); }
@@ -4168,6 +4196,7 @@ function openSettings() {
     <button class="btn" id="sData" style="width:100%;margin-top:10px">Your data: download or delete</button>
     <button class="btn danger" id="sOut" style="width:100%;margin-top:18px">Sign out</button>
     <p class="fine" style="text-align:center;margin-top:14px"><a href="/privacy.html" target="_blank" rel="noopener">Privacy policy</a> · <a href="mailto:support@egom.ng">support@egom.ng</a></p>
+    ${openTimeLine() ? `<p class="fine" style="text-align:center;margin-top:6px;opacity:.75">${esc(openTimeLine())}</p>` : ""}
   </div></div>`;
   const close = () => ($("sheetRoot").innerHTML = "");
   $("sx").onclick = close; $("sbg").onclick = (e) => { if (e.target.id === "sbg") close(); };
@@ -4306,6 +4335,7 @@ async function start() {
     return screenEmail();
   }
   sb = createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: true, detectSessionInUrl: true } });
+  markOpen("library");
   // A customer opening an invoice or quote link: show just that document, no sign-in
   const docToken = new URLSearchParams(location.search).get("doc");
   if (docToken) {
@@ -4321,7 +4351,12 @@ async function start() {
     if (event === "SIGNED_OUT") { session = null; profile = null; clearSnaps(); }
   });
   const { data } = await sb.auth.getSession();
-  if (data.session) { session = data.session; prefetch = fetchData(); prefetch.catch(() => {}); setTimeout(checkForUpdate, 4000); return continueSignIn(); }
+  if (data.session) {
+    session = data.session; markOpen("session"); prefetch = fetchData(); prefetch.catch(() => {}); setTimeout(checkForUpdate, 4000);
+    // Opening on the Business side: fetch its code and data now, alongside everything else, instead of after
+    if (ledger === "business") { shareEgom(); loadBusiness().then((B) => { markOpen("bizcode"); return B.ensureLoaded && B.ensureLoaded(); }).then(() => markOpen("bizdata")).catch(() => {}); }
+    return continueSignIn();
+  }
   if (quick) { clearSnaps(); location.reload(); return; }   // the saved sign-in had ended
   screenEmail();
 }
