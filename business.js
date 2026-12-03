@@ -15,6 +15,11 @@
   const acctLabel = (t) => { const s1 = String(t || "").split("\n")[0].trim(); return s1.length > 30 ? s1.slice(0, 29) + "…" : s1; };
   // An invoice's account: its own (once the database keeps one), otherwise the business's saved one
   const invPay = (d) => (d && d.pay_details !== undefined ? d.pay_details || "" : (S.biz && S.biz.bank_details) || "");
+  // The title of an invoice or quote, as it reads mid-sentence: "Solar power system" -> "solar power system" (CCTV stays CCTV)
+  const about = (d) => { const t = String((d && d.subject) || "").trim().replace(/[.\s]+$/, ""); if (!t) return "";
+    return /^[A-Z][a-z]/.test(t) ? t[0].toLowerCase() + t.slice(1) : t; };
+  const invMsg = (c, inv) => `Hello ${c.name}, here is invoice ${inv.number} from ${S.biz.name} for ${K(inv.total_kobo)}${about(inv) ? " for " + about(inv) : ""}, due ${niceDate(inv.due_date)}.\n\nView it here: ${shareUrl(inv.share_token)}`;
+  const quoteMsg = (c, q) => `Hello ${c.name}, here is quote ${q.number} from ${S.biz.name} for ${K(q.total_kobo)}${about(q) ? " for " + about(q) : ""}.\n\nView it here: ${shareUrl(q.share_token)}`;
   const KS = (kobo) => (Number(kobo) < 0 ? "−" : "+") + K(Math.abs(Number(kobo) || 0));   // +₦50,000 or −₦20,000
   const K2 = (kobo) => NGN2.format((Number(kobo) || 0) / 100);
   const shortK = (kobo) => { const n = (Number(kobo) || 0) / 100, a = Math.abs(n), s = n < 0 ? "−" : "";
@@ -591,14 +596,14 @@
       await rpc("biz_send_invoice", { p_invoice: inv.id });
       if (close) close();
       await refresh("Invoice sent");
-      waGo(w, c.phone, `Hello ${c.name}, here is invoice ${inv.number} from ${S.biz.name} for ${K(inv.total_kobo)}, due ${niceDate(inv.due_date)}.\n\nView it here: ${shareUrl(inv.share_token)}`);
+      waGo(w, c.phone, invMsg(c, inv));
     } catch (e) { waStop(w); E().toast(e.message); }
   }
   function remind(inv) {
     const c = cust(inv.customer_id), late = isLate(inv), bal = balance(inv);
     const text = isOpen(inv)
-      ? `Hello ${c.name}, a reminder that ${K(bal)} is ${late ? "now overdue" : "due " + niceDate(inv.due_date)} on invoice ${inv.number} from ${S.biz.name}.${invPay(inv) ? "\n\nPay to: " + invPay(inv) : ""}\n\nView it here: ${shareUrl(inv.share_token)}`
-      : `Hello ${c.name}, here is invoice ${inv.number} from ${S.biz.name}.\n\nView it here: ${shareUrl(inv.share_token)}`;
+      ? `Hello ${c.name}, a reminder that ${K(bal)} is ${late ? "now overdue" : "due " + niceDate(inv.due_date)} on invoice ${inv.number}${about(inv) ? " for " + about(inv) : ""} from ${S.biz.name}.${invPay(inv) ? "\n\nPay to: " + invPay(inv) : ""}\n\nView it here: ${shareUrl(inv.share_token)}`
+      : `Hello ${c.name}, here is invoice ${inv.number}${about(inv) ? " for " + about(inv) : ""} from ${S.biz.name}.\n\nView it here: ${shareUrl(inv.share_token)}`;
     openWhatsApp(c.phone, text);
   }
 
@@ -638,7 +643,7 @@
       try {
         if (q.status === "draft") await rpc("biz_set_quote_status", { p_quote: q.id, p_status: "sent" });
         close(); await refresh();
-        waGo(w, c.phone, `Hello ${c.name}, here is quote ${q.number} from ${S.biz.name} for ${K(q.total_kobo)}.\n\nView it here: ${shareUrl(q.share_token)}`);
+        waGo(w, c.phone, quoteMsg(c, q));
       } catch (e) { waStop(w); E().toast(e.message); } });
     on("bzqPdf", () => printDoc("quote", q, ls));
     on("bzqEdit", () => { close(); openEditor("quote", q, ls); });
@@ -897,12 +902,12 @@
             await rpc("biz_send_invoice", { p_invoice: id });
             await loadAll();
             const inv = S.invoices.find((x) => x.id === id);
-            S.pendingWa = [w, c.phone, `Hello ${c.name}, here is invoice ${inv.number} from ${S.biz.name} for ${K(inv.total_kobo)}, due ${niceDate(inv.due_date)}.\n\nView it here: ${shareUrl(inv.share_token)}`];
+            S.pendingWa = [w, c.phone, invMsg(c, inv)];
           } else {
             await rpc("biz_set_quote_status", { p_quote: id, p_status: "sent" });
             await loadAll();
             const q = S.quotes.find((x) => x.id === id);
-            S.pendingWa = [w, c.phone, `Hello ${c.name}, here is quote ${q.number} from ${S.biz.name} for ${K(q.total_kobo)}.\n\nView it here: ${shareUrl(q.share_token)}`];
+            S.pendingWa = [w, c.phone, quoteMsg(c, q)];
           }
         }
         S.tab = isInv ? "docs" : "quotes"; S.filter = "all"; saveUi(); draw();
