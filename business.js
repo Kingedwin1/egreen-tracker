@@ -722,7 +722,7 @@
       $("bzeBody").innerHTML = `
         <label for="bzeCust">Bill to</label>
         <div class="bz-row bz-gap"><select id="bzeCust" class="bz-grow"><option value="">Choose a customer</option>${S.customers.filter((x) => !x.archived || x.id === st.customer_id)
-          .map((x) => `<option value="${x.id}" ${x.id === st.customer_id ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select>
+          .map((x) => `<option value="${x.id}" data-s="${esc(custSub(x))}" ${x.id === st.customer_id ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select>
           <button class="bz-btn sm" id="bzeNewCust" type="button">${svg(P.plus, 15)} New</button></div>
         <label for="bzeSubj">Title <span class="opt">optional</span></label><input id="bzeSubj" value="${esc(st.subject)}" placeholder="e.g. Solar installation, Lekki office" maxlength="120" autocomplete="off">
         <div class="bz-2col">
@@ -804,6 +804,7 @@
     const repaint = () => { keep(); const y = $("bzesheet") ? $("bzesheet").scrollTop : 0; paint(); if ($("bzesheet")) $("bzesheet").scrollTop = y; };
     function wire() {
       $("bzeNewCust").onclick = () => { keep(); openCustomerForm(null, (c) => { st.customer_id = c.id; paint(); }); };
+      searchPick($("bzeCust"), "Bill to", "Search customers by name, company or phone");
       document.querySelectorAll("[data-pd]").forEach((b) => b.onclick = () => { st.payDays = +b.dataset.pd; repaint(); });
       if ($("bzeDate")) $("bzeDate").onchange = repaint;
       document.querySelectorAll("[data-ev]").forEach((b) => b.onclick = () => { st.every = b.dataset.ev; repaint(); });
@@ -949,7 +950,7 @@
       const p = plan();
       $("bzpBody").innerHTML = `
         <label for="bzpCust">From</label>
-        <select id="bzpCust"><option value="">Choose a customer</option>${S.customers.map((c) => `<option value="${c.id}" ${c.id === st.customer_id ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select>
+        <select id="bzpCust"><option value="">Choose a customer</option>${S.customers.map((c) => `<option value="${c.id}" data-s="${esc(custSub(c))}" ${c.id === st.customer_id ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select>
         ${st.customer_id ? (inv.length ? `<label>For</label><div class="bz-picks">${inv.map((i) => `<label class="bz-pick"><input type="checkbox" data-pk="${i.id}" ${st.picked && st.picked.includes(i.id) ? "checked" : ""}>
             <span class="bz-grow"><b>${esc(i.number)}</b><small class="${isLate(i) ? "bz-late" : ""}">${esc(invSub(i))}</small></span><b>${K(balance(i))}</b></label>`).join("")}</div>`
           : `<p class="fine">No unpaid invoices for this customer. The payment is kept as credit for their next invoice.</p>`) : ""}
@@ -962,6 +963,7 @@
         <p class="fine" id="bzpPlan">${planText(p)}</p>
         <button class="bz-btn primary wide big" id="bzpSave" type="button">Save payment</button>`;
       $("bzpCust").onchange = () => { st.customer_id = $("bzpCust").value; st.picked = null; st.amount = ""; paint(); };
+      searchPick($("bzpCust"), "Payment from", "Search customers by name, company or phone");
       document.querySelectorAll("[data-pk]").forEach((c) => c.onchange = () => { keep(); st.picked = [...document.querySelectorAll("[data-pk]:checked")].map((x) => x.dataset.pk);
         st.amount = nairaInput(openFor().filter((i) => st.picked.includes(i.id)).reduce((a, i) => a + balance(i), 0)); paint(); });
       document.querySelectorAll("[data-md]").forEach((b) => b.onclick = () => { keep(); st.mode = b.dataset.md; paint(); });
@@ -1356,7 +1358,7 @@
       $("bzpeBody").innerHTML = `
         <label for="bzpeVen">Vendor</label>
         <div class="bz-row bz-gap"><select id="bzpeVen" class="bz-grow"><option value="">Choose a vendor</option>${S.vendors.filter((v) => !v.archived || v.id === st.vendor_id)
-          .map((v) => `<option value="${v.id}" ${v.id === st.vendor_id ? "selected" : ""}>${esc(v.name)}</option>`).join("")}</select>
+          .map((v) => `<option value="${v.id}" data-s="${esc([v.company, v.phone].filter(Boolean).join(" · "))}" ${v.id === st.vendor_id ? "selected" : ""}>${esc(v.name)}</option>`).join("")}</select>
           <button class="bz-btn sm" id="bzpeNewVen" type="button">${svg(P.plus, 15)} New</button></div>
         <div class="bz-2col">
           <div><label for="bzpeNum">Their bill no. <span class="opt">optional</span></label><input id="bzpeNum" value="${esc(st.number)}" autocomplete="off"></div>
@@ -1402,6 +1404,7 @@
     const numbers = () => { keep(); st.lines.forEach((l, i) => { const el = document.querySelector(`#bzpeBody [data-amt="${i}"]`); if (el) el.textContent = K(Math.round((Number(l.quantity) || 0) * (l.rate_kobo || 0))); }); $("bzpeTot").textContent = K(total()); };
     function wire() {
       $("bzpeNewVen").onclick = () => { keep(); openVendorForm(null, (v) => { st.vendor_id = v.id; paint(); }); };
+      searchPick($("bzpeVen"), "Vendor", "Search vendors by name or phone");
       document.querySelectorAll("#bzpeBody .bz-line input").forEach((inp) => inp.oninput = numbers);
       document.querySelectorAll("#bzpeBody [data-q]").forEach((b) => b.onclick = () => {
         keep(); const l = st.lines[+b.closest(".bz-line").dataset.i]; l.quantity = Math.max(1, (Number(l.quantity) || 0) + Number(b.dataset.q)); paint(); });
@@ -2010,6 +2013,36 @@
     if (!page) $(id + "bg").onclick = (e) => { if (e.target.id === id + "bg" && Date.now() - opened > 700) close(); };
     return close;
   }
+  // A long list (customers, vendors) as a searchable list instead of the phone's own picker.
+  // The <select> stays (hidden) so the rest of the form reads it as before.
+  function searchPick(sel, title, placeholder) {
+    if (!sel || sel.dataset.sp) return; sel.dataset.sp = "1"; sel.hidden = true; sel.tabIndex = -1;
+    const btn = document.createElement("button"); btn.type = "button"; btn.id = sel.id + "Pick";
+    btn.className = "bz-pickbtn" + (sel.classList.contains("bz-grow") ? " bz-grow" : ""); btn.setAttribute("aria-haspopup", "dialog");
+    const label = () => { const o = sel.selectedOptions[0], has = o && o.value;
+      btn.innerHTML = `<span class="${has ? "" : "bz-ph"}">${esc(o ? o.textContent : "")}</span>${svg(P.chev, 16)}`; };
+    label(); sel.after(btn); sel.addEventListener("change", label);
+    const lab = document.querySelector(`label[for="${sel.id}"]`); if (lab) lab.htmlFor = btn.id;
+    btn.onclick = () => {
+      const opts = [...sel.options].filter((o) => o.value);
+      const back = stashSheet(); let picked = null;
+      const close = sheet("bzsp", title, `<div class="bz-search">${svg(P.search, 18)}<input id="bzspQ" type="search" placeholder="${esc(placeholder)}" autocomplete="off" aria-label="${esc(placeholder)}"></div>
+        <div id="bzspList" class="bz-splist" role="listbox" aria-label="${esc(title)}"></div>`, () => {
+        back(); if (picked !== null && picked !== sel.value) { sel.value = picked; sel.dispatchEvent(new Event("change", { bubbles: true })); } label(); btn.focus(); }, true);
+      const paintList = () => {
+        const q = fold($("bzspQ").value), words = q ? q.split(" ") : [];
+        const hits = opts.filter((o) => { const t = fold(o.textContent + " " + (o.dataset.s || "")); return words.every((w) => t.includes(w)); });
+        $("bzspList").innerHTML = hits.length ? hits.map((o) => `<button type="button" class="bz-spitem${o.value === sel.value ? " on" : ""}" role="option" aria-selected="${o.value === sel.value}" data-v="${esc(o.value)}">
+            <span class="bz-grow"><b>${esc(o.textContent)}</b>${o.dataset.s ? `<small>${esc(o.dataset.s)}</small>` : ""}</span>${o.value === sel.value ? svg(P.check, 18) : ""}</button>`).join("")
+          : `<div class="bz-empty">${opts.length ? "No one matches that." : "Nothing here yet."}</div>`;
+        $("bzspList").querySelectorAll("[data-v]").forEach((b) => b.onclick = () => { picked = b.dataset.v; close(); });
+      };
+      $("bzspQ").oninput = paintList; paintList();
+      $("bzspQ").onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); const f = $("bzspList").querySelector("[data-v]"); if (f) f.click(); } };
+      if (opts.length > 8) setTimeout(() => $("bzspQ") && $("bzspQ").focus(), 60);
+    };
+  }
+  const custSub = (x) => [x.company, x.phone].filter(Boolean).join(" · ");
   function stashSheet() {   // keep the sheet underneath (e.g. the invoice editor) and bring it back afterwards
     const nodes = [...$("sheetRoot").childNodes]; nodes.forEach((n) => n.remove());
     return () => { $("sheetRoot").innerHTML = ""; nodes.forEach((n) => $("sheetRoot").appendChild(n)); };
@@ -2137,6 +2170,15 @@
 .bz-sheet.tall{max-height:94vh}
 .bz-sheet h4{font-family:var(--display);letter-spacing:-.01em}
 .bz-sh{margin-bottom:4px}
+.bz-pickbtn{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;min-height:44px;padding:0 12px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--ink);font:inherit;text-align:left;cursor:pointer}
+.bz-pickbtn span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.bz-pickbtn .bz-ph{color:var(--muted)}.bz-pickbtn svg{flex:0 0 auto;transform:rotate(90deg);color:var(--muted)}
+.sheet#bzspsheet{height:88vh;height:88dvh;max-height:none;display:flex;flex-direction:column}
+#bzspsheetbody{flex:1;min-height:0;display:flex;flex-direction:column}
+.bz-splist{margin-top:10px;display:flex;flex-direction:column;flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain}
+.bz-sheet .bz-search{flex:0 0 auto;background:var(--bg);border:1px solid var(--line);box-shadow:none}
+.bz-sheet .bz-search input,.bz-sheet .bz-search input:focus{border:0!important;background:none!important;box-shadow:none!important;outline:0;padding:0!important;height:42px;min-height:0;border-radius:0}
+.bz-spitem{display:flex;align-items:center;gap:10px;width:100%;min-height:52px;padding:8px 6px;border:0;border-bottom:1px solid var(--line);background:none;color:var(--ink);font:inherit;text-align:left;cursor:pointer}
+.bz-spitem small{display:block;color:var(--muted);font-size:12px}.bz-spitem.on b{color:var(--accent-ink, var(--ink))}.bz-spitem svg{color:var(--accent);flex:0 0 auto}
 .bz-acct{margin-top:10px}.bz-acct textarea{margin-top:4px}.bz-acctlbl{font-weight:700;color:var(--muted)}
 .bz-signbox,.bz-stampbox{background:#fff}.bz-stampbox{height:96px;width:110px}
 .bz-padwrap{position:relative;background:#fff;border:1px solid var(--line);border-radius:16px;margin:10px 0;touch-action:none}

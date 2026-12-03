@@ -2067,7 +2067,7 @@ async function refreshIfChanged() {
 }
 
 /* App updates: when a new version is on egom.ng, switch to it the next time you come back to the app */
-const BUILD = "b91cb007e01b";
+const BUILD = "70eac35b03df";
 // How long opening took, step by step (kept on this phone only, shown at the bottom of Account)
 const openTimes = { at: Date.now() }; let openSaved = false;
 function markOpen(step) {
@@ -2375,7 +2375,7 @@ function render() {
 }
 
 /* ============ Egom Business (business.js): invoices, quotes, customers, reports ============ */
-const BIZ_VERSION = "33";   // raise with every business.js update so phones fetch the new copy
+const BIZ_VERSION = "34";   // raise with every business.js update so phones fetch the new copy
 let bizLoading = null;
 function loadBusiness() {
   if (window.EgomBusiness) return Promise.resolve(window.EgomBusiness);
