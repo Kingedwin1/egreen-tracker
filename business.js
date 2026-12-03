@@ -129,6 +129,32 @@
     S.report = await rpc("biz_report", { p_business: S.bizId, p_from: from, p_to: to });
     S.reportKey = key;
   }
+  // Live updates: while Business is on screen, check every 10 seconds (and whenever you come back to the app
+  // or the window) for anything added on another phone or laptop, and redraw only if something changed.
+  const sigOf = () => JSON.stringify([S.biz && S.biz.updated_at, S.biz && S.biz.name,
+    ...[S.invoices, S.quotes, S.payments, S.customers, S.items, S.purchases, S.vpays, S.vendors, S.allocations]
+      .map((l) => (l || []).map((r) => [r.id, r.updated_at, r.status, r.paid_kobo, r.total_kobo, r.amount_kobo, r.name].join("|")).join(","))]);
+  let lastQuiet = 0, quietBusy = false;
+  async function quietRefresh(force) {
+    if (!S.active || !S.ready || S.loading || quietBusy || document.hidden || E().preview) return;
+    if (!force && Date.now() - lastQuiet < 5000) return;
+    if ($("sheetRoot") && $("sheetRoot").innerHTML) return;   // never redraw under an open form
+    const a = document.activeElement; if (a && /INPUT|TEXTAREA|SELECT/.test(a.tagName)) return;   // or while someone is typing
+    quietBusy = true; lastQuiet = Date.now();
+    const before = sigOf(), rep0 = S.report, key0 = S.reportKey;
+    try {
+      await loadAll();
+      const changed = sigOf() !== before || JSON.stringify(S.report) !== JSON.stringify(rep0);
+      if (!changed) return;
+      if (!S.active || ($("sheetRoot") && $("sheetRoot").innerHTML)) return;
+      const a2 = document.activeElement; if (a2 && /INPUT|TEXTAREA|SELECT/.test(a2.tagName)) return;
+      const y = window.scrollY; draw(); window.scrollTo(0, y);
+    } catch (e) { S.report = S.report || rep0; S.reportKey = S.reportKey || key0; }
+    finally { quietBusy = false; }
+  }
+  setInterval(() => quietRefresh(true), 10000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) quietRefresh(); });
+  window.addEventListener("focus", () => quietRefresh());
   async function refresh(msg) {
     try { await loadAll(); } catch (e) { E().toast(e.message); }
     if (S.active) draw();
