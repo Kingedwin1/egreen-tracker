@@ -207,10 +207,26 @@
   const waNumber = (phone) => { let d = String(phone || "").replace(/\D/g, ""); if (d.startsWith("0")) d = "234" + d.slice(1); return d.length >= 10 ? d : ""; };
   const shareUrl = (token) => (E().shareBase || location.origin + location.pathname.replace(/[^/]*$/, "")) + "?doc=" + token;
   // WhatsApp: open a blank tab at the tap (phones block tabs opened after a wait), then point it at the chat.
-  const waStart = () => (E().preview ? null : window.open("about:blank", "_blank"));
+  // Which WhatsApp sends invoices and quotes. Kept per phone. On Android we can open WhatsApp Business directly;
+  // if it isn't installed, the phone falls back to the normal link. iPhones always choose for themselves.
+  const isAndroid = /Android/i.test(navigator.userAgent || "");
+  let lastTap = 0; document.addEventListener("pointerdown", () => { lastTap = Date.now(); }, true); document.addEventListener("keydown", () => { lastTap = Date.now(); }, true);
+  const waApp = () => { try { return localStorage.getItem("egom-wa-app") || "business"; } catch (e) { return "business"; } };
+  const useWaBusiness = () => isAndroid && waApp() === "business";
+  const waStart = () => (E().preview || useWaBusiness() ? null : window.open("about:blank", "_blank"));
   function waGo(w, phone, text) {
     if (E().preview) return showWaPreview(phone, text);
-    const url = "https://wa.me/" + waNumber(phone) + "?text=" + encodeURIComponent(text);
+    const num = waNumber(phone), url = "https://wa.me/" + num + "?text=" + encodeURIComponent(text);
+    if (useWaBusiness()) {
+      if (w) w.close();
+      const intent = `intent://send?${num ? "phone=" + num + "&" : ""}text=${encodeURIComponent(text)}#Intent;scheme=whatsapp;package=com.whatsapp.w4b;S.browser_fallback_url=${encodeURIComponent(url)};end`;
+      // Android only lets a page open another app soon after a tap. If saving took longer, ask for one more tap.
+      if (Date.now() - lastTap < 4500) { location.href = intent; return; }
+      const close = sheet("bzwo", "Ready to send", `<p class="fine">It's saved. Tap below to open WhatsApp Business with the message ready.</p>
+        <button class="bz-btn primary wide big" id="bzwoGo" type="button">${svg(P.wa, 18)} Open WhatsApp Business</button>`);
+      $("bzwoGo").onclick = () => { close(); location.href = intent; };
+      return;
+    }
     if (w) w.location = url; else window.open(url, "_blank", "noopener");
   }
   const waStop = (w) => { if (w) w.close(); };
@@ -1647,6 +1663,11 @@
       <label for="bzsP">Phone</label><input id="bzsP" value="${esc(b.phone || "")}" inputmode="tel">
       <label for="bzsE">Email</label><input id="bzsE" value="${esc(b.email || "")}" inputmode="email">
       <label for="bzsA">Address</label><textarea id="bzsA" rows="2">${esc(b.address || "")}</textarea>
+      <h5 class="bz-h5">Send invoices and quotes with</h5>
+      <div class="bz-chips" role="group" aria-label="Which WhatsApp to use">
+        <button type="button" data-waapp="business" class="${waApp() === "business" ? "on" : ""}" aria-pressed="${waApp() === "business"}">WhatsApp Business</button>
+        <button type="button" data-waapp="normal" class="${waApp() === "normal" ? "on" : ""}" aria-pressed="${waApp() === "normal"}">WhatsApp</button></div>
+      <p class="fine">${isAndroid ? "This phone only. If WhatsApp Business isn't installed, normal WhatsApp opens instead." : "On iPhone, the phone decides which WhatsApp opens. This choice applies on Android."}</p>
       <h5 class="bz-h5">How customers pay you</h5>
       <p class="fine">Shows on invoices, never on quotes.${"pay_accounts" in b || E().preview ? " The first is your default; you can pick another on each invoice." : ""}</p>
       <div id="bzsAccts"></div>
@@ -1695,6 +1716,10 @@
     $("bzsFromLogo").onclick = async () => { const c = await logoColour(brand.logo); if (c) { brand.color = c; $("bzsCol").value = c; paintBrand(); } else E().toast("Couldn't find a clear colour in the logo"); };
     paintBrand();
     $("bzsN").addEventListener("input", paintBrand);
+    document.querySelectorAll("[data-waapp]").forEach((x) => x.onclick = () => {
+      try { localStorage.setItem("egom-wa-app", x.dataset.waapp); } catch (e) { /* private mode */ }
+      document.querySelectorAll("[data-waapp]").forEach((y) => { const on = y === x; y.classList.toggle("on", on); y.setAttribute("aria-pressed", String(on)); });
+    });
     // accounts
     const accts = payAccounts().slice(); if (!accts.length) accts.push("");
     const readAccts = () => document.querySelectorAll("[data-ac]").forEach((t) => { accts[+t.dataset.ac] = t.value; });
