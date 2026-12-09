@@ -1256,6 +1256,27 @@ function findDate(text        , defaultYear        )                {
   }
   return null;
 }
+// Bank transfers (NIP) carry the date and time inside the session ID: 6-digit bank code, then yyMMddHHmmss,
+// e.g. APT000022 261209 230021 870278973369 = 9 Dec 2026, 23:00:21. The machine wrote it, so it beats a misread.
+function sessionStamp(text        , today        )                                        {
+  const ty = +today.slice(0, 4);
+  for (const m of text.replace(/[ \t]/g, "").matchAll(/(?:^|[^0-9])[A-Z]{0,4}(\d{6})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})(\d{8,14})(?![0-9])/g)) {
+    const y = 2000 + +m[2], mo = +m[3], d = +m[4], h = +m[5], mi = +m[6];
+    if (y < ty - 1 || y > ty || h > 23 || mi > 59) continue;
+    const date = validDate(y, mo, d);
+    if (date && date <= addDays(today, 1)) return { date, time: `${pad(h)}:${pad(mi)}` };
+  }
+  return null;
+}
+function addDays(iso        , n        ) { const t = new Date(iso + "T12:00:00Z"); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); }
+const dayGap = (a        , b        ) => Math.round(Math.abs(Date.parse(a + "T12:00:00Z") - Date.parse(b + "T12:00:00Z")) / 864e5);
+// A receipt's year that's clearly wrong (a scan reading "2026" as "2020") is set to this year, or last year if that would be in the future
+function sensibleYear(date        , today        )         {
+  const ty = +today.slice(0, 4), y = +date.slice(0, 4);
+  if (y >= ty - 1 && y <= ty && date <= addDays(today, 1)) return date;
+  const fix = `${ty}${date.slice(4)}`;
+  return fix <= addDays(today, 1) ? fix : `${ty - 1}${date.slice(4)}`;
+}
 function findTime(text        )                {
   const m = text.match(/\b(\d{1,2}):(\d{2})(?::\d{2})?\s*([AaPp][Mm])?\b/);
   if (!m) return null;
@@ -1499,8 +1520,13 @@ function parseReceiptText(text        , today        , opts            = {})    
   if (!(amount > 0)) return null;
 
   const dateLine = valueAfter(lines, /\b(transaction date|date\s*(?:&|and)?\s*time|payment date|value date|date)\b/i);
-  const date = findDate(dateLine, +today.slice(0, 4)) ?? findDate(flat, +today.slice(0, 4));
-  const time = findTime(dateLine) ?? findTime(flat);
+  let date = findDate(dateLine, +today.slice(0, 4)) ?? findDate(flat, +today.slice(0, 4));
+  let time = findTime(dateLine) ?? findTime(flat);
+  // Check the date against the session ID's built-in timestamp; trust that if they disagree
+  const stamp = sessionStamp(flat, today);
+  if (stamp && (!date || dayGap(date, stamp.date) > 1)) { date = stamp.date; time = time ?? stamp.time; }
+  else if (stamp && !time) time = stamp.time;
+  if (date) date = sensibleYear(date, today);
 
   const sender = block(lines, SENDER_LABEL, SENDER_BANK);
   const recip = block(lines, RECIP_LABEL, RECIP_BANK);
@@ -2061,13 +2087,22 @@ async function refreshIfChanged() {
   if (document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;   // or while typing
   checking = true;
   try {
-    const { data, count, error } = await sb.from("expenses").select("updated_at", { count: "exact" }).eq("status", "saved").order("updated_at", { ascending: false }).limit(1);
+    const [{ data, count, error }, pr] = await Promise.all([
+      sb.from("expenses").select("updated_at", { count: "exact" }).eq("status", "saved").order("updated_at", { ascending: false }).limit(1),
+      sb.from("profiles").select("updated_at, home_prefs").eq("user_id", profile.user_id).maybeSingle()]);
+    // Settings changed on another phone or tab (new categories, budgets, accounts): take them and redraw
+    let prefsChanged = false;
+    if (!pr.error && pr.data && pr.data.updated_at !== profile.updated_at) {
+      prefsChanged = !sameJ(pr.data.home_prefs, profile.home_prefs);
+      profile.home_prefs = pr.data.home_prefs || {}; profile.updated_at = pr.data.updated_at;
+    }
     if (!error && count + "|" + (data?.[0]?.updated_at || "") !== lastSig) await load();
+    else if (prefsChanged) render();
   } catch {} finally { checking = false; }
 }
 
 /* App updates: when a new version is on egom.ng, switch to it the next time you come back to the app */
-const BUILD = "e4cfad414bb6";
+const BUILD = "6c0ecc5f690e";
 // How long opening took, step by step (kept on this phone only, shown at the bottom of Account)
 const openTimes = { at: Date.now() }; let openSaved = false;
 function markOpen(step) {
@@ -2375,7 +2410,7 @@ function render() {
 }
 
 /* ============ Egom Business (business.js): invoices, quotes, customers, reports ============ */
-const BIZ_VERSION = "35";   // raise with every business.js update so phones fetch the new copy
+const BIZ_VERSION = "37";   // raise with every business.js update so phones fetch the new copy
 let bizLoading = null;
 function loadBusiness() {
   if (window.EgomBusiness) return Promise.resolve(window.EgomBusiness);
@@ -2666,6 +2701,8 @@ function catFormHTML(old) {
     ${old && old !== "Other" ? `<button class="btn danger" id="ceDel" style="width:100%;margin-top:10px">Remove category</button><p class="fine">${used ? `${used} transaction${used > 1 ? "s" : ""} will move to Other.` : "Nothing is filed under it yet."}</p>` : ""}`;
 }
 function wireCatForm(root, old, done) {
+  // Look only inside this form: on a laptop the side panel has its own copy of the same form
+  const f = (id) => root.querySelector("#" + id);
   const sp = budgetSpace(), list = [...CATEGORIES[sp]];
   const icons = { ...((homePrefs().cat_icons) || {}) }, colors = { ...((homePrefs().cat_colors) || {}) };
   let pick = old ? (icons[old] || CAT_ICON[old] || "dot") : "dot", cpick = old ? (colors[old] || "auto") : "auto";
@@ -2674,32 +2711,32 @@ function wireCatForm(root, old, done) {
   root.querySelectorAll(".iconpick [data-i]").forEach((b) => b.onclick = () => { pick = b.dataset.i; root.querySelectorAll(".iconpick button").forEach((x) => x.classList.toggle("on", x === b)); paint(); });
   root.querySelectorAll(".catcols [data-cc]").forEach((b) => b.onclick = () => { cpick = b.dataset.cc; root.querySelectorAll(".catcols button").forEach((x) => x.classList.toggle("on", x === b)); paint(); });
   paint();
-  $("ceSave").onclick = async () => {
-    const name = $("ceName").value.replace(/\s+/g, " ").trim();
+  f("ceSave").onclick = async () => {
+    const name = f("ceName").value.replace(/\s+/g, " ").trim();
     if (!name) return toast("Type a name");
     if (name !== old && list.some((c) => c.toLowerCase() === name.toLowerCase())) return toast("You already have that category");
-    $("ceSave").disabled = true;
+    f("ceSave").disabled = true;
     const next = old ? list.map((c) => c === old ? name : c) : [...list, name];
     if (old && old !== name) { delete icons[old]; delete colors[old]; }
     icons[name] = pick;
     if (cpick === "auto") delete colors[name]; else colors[name] = cpick;
     const err = await saveCategories(sp, next, icons, old && old !== name ? { [old]: name } : {}, colors);
-    if (err) { $("ceSave").disabled = false; return toast("Couldn't save: " + err); }
+    if (err) { f("ceSave").disabled = false; return toast("Couldn't save: " + err); }
     toast(old ? (old !== name ? `Renamed to ${name}` : "Saved") : `${name} added`); done(name);
   };
-  if ($("ceDel")) $("ceDel").onclick = async () => {
-    $("ceDel").disabled = true;
+  if (f("ceDel")) f("ceDel").onclick = async () => {
+    f("ceDel").disabled = true;
     const next = list.filter((c) => c !== old); if (!next.includes("Other")) next.push("Other");
     delete icons[old]; delete colors[old];
     const err = await saveCategories(sp, next, icons, { [old]: "Other" }, colors);
-    if (err) { $("ceDel").disabled = false; return toast("Couldn't remove: " + err); }
+    if (err) { f("ceDel").disabled = false; return toast("Couldn't remove: " + err); }
     toast(`${old} removed`); done(null);
   };
 }
 function openCategory(old) { // sheet version, used for "Add category"
   const close = sheet("ce", old ? "Edit category" : "New category", catFormHTML(old));
   wireCatForm($("sheetRoot"), old, (name) => { close(); catSel = name; tab = "budget"; saveUi(); render(); });
-  setTimeout(() => $("ceName") && $("ceName").focus(), 50);
+  setTimeout(() => { const n = $("sheetRoot").querySelector("#ceName"); if (n) n.focus(); }, 50);
 }
 function openCategories() { tab = "budget"; catSel = null; saveUi(); render(); }
 // Save the list; move existing transactions, budgets and learned rules from old names to new ones
@@ -3470,7 +3507,8 @@ function openPayer(name, ids) {
   const close = sheet("py", "Money in · " + esc(name), list.map((r) => `<button class="grow" type="button" data-pid="${esc(r.id)}"><span>${esc(prettyDay(r.tx_date))}<small class="gs" style="display:block">${esc(r.bank ? "Into " + r.bank : r.category || "")}</small></span><b class="inc">+${money(Number(r.amount))}</b></button>`).join(""));
   document.querySelectorAll("[data-pid]").forEach((b) => b.onclick = () => { close(); openTx(b.dataset.pid); });
 }
-const prettyDay = (d) => { if (!d) return ""; const x = new Date(d + "T12:00:00"); return x.toLocaleDateString("en-GB", { day: "numeric", month: "short" }); };
+// Shows the year when it isn't this year, so a wrong year stands out ("9 Dec 2020")
+const prettyDay = (d) => { if (!d) return ""; const x = new Date(d + "T12:00:00"); return x.toLocaleDateString("en-GB", { day: "numeric", month: "short", ...(d.slice(0, 4) !== todayISO().slice(0, 4) ? { year: "numeric" } : {}) }); };
 
 /* ---- add a record for a chosen date (from the Activity calendar) ---- */
 function openRecord(iso, kind = "expense", pre = null) {
@@ -3655,6 +3693,7 @@ function openTx(id) {
   </div></div>`;
   const close = () => $("sheetRoot").innerHTML = "";
   $("sx").onclick = close; $("sbg").onclick = (e) => { if (e.target.id === "sbg") close(); };
+  let focusDate = false;
   const row = (k, v, on) => `<div class="txd-row${on ? " tap" : ""}"${on ? ` role="button" tabindex="0" data-edit="1"` : ""}><span>${k}</span><b>${v}</b></div>`;
   // Reading first: details as plain rows; Edit opens the fields
   const view = () => {
@@ -3662,7 +3701,7 @@ function openTx(id) {
       ${row("Category", `<span class="txd-cat"><i style="background:${colorOf(r.category)[0]};color:${colorOf(r.category)[1]}">${catIcon(r.category)}</i>${esc(r.category || "Other")}</span>`, true)}
       ${hasBiz() ? row("Ledger", r.space === "business" ? esc(bizName()) : "Personal") : ""}
       ${row("Type", KIND[r.kind] || "Expense")}
-      ${row("Date", when)}
+      ${row("Date", when, true)}
       ${row(r.kind === "income" ? "Paid into" : r.kind === "transfer" ? "From" : "Paid from", r.bank ? esc(r.bank) : `<span class="txd-add">Add account</span>`, true)}
       ${r.kind === "transfer" ? row("To", r.to_bank ? esc(r.to_bank) : `<span class="txd-add">Add account</span>`, true) : ""}
       ${r.kind === "expense" && Number(r.fee) ? row("Bank charge", money(Number(r.fee))) : ""}
@@ -3674,7 +3713,8 @@ function openTx(id) {
     $("eDel").onclick = () => { if (!armed) { armed = true; $("eDel").textContent = "Tap again to delete"; return; } close(); deleteRow(id); };
     if ($("eCopy")) $("eCopy").onclick = () => { close(); openRecord(todayISO(), "expense", { amount: Number(r.amount) || "", to: r.counterparty || "", sp: r.space, cat: r.category, acc: r.bank || "", note: r.note || "" }); };
     $("eEdit").onclick = edit;
-    document.querySelectorAll("#txdBody [data-edit]").forEach((el) => { el.onclick = edit; el.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); edit(); } }; });
+    document.querySelectorAll("#txdBody [data-edit]").forEach((el) => { const go = () => { focusDate = el.textContent.trim().startsWith("Date"); edit(); };
+      el.onclick = go; el.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } }; });
   };
   const edit = () => {
     $("txdBody").innerHTML = `
@@ -3684,6 +3724,8 @@ function openTx(id) {
       <label for="eAcc" id="eAccL">${r.kind === "income" ? "Paid into" : r.kind === "transfer" ? "From" : "Paid from"}</label><input id="eAcc" list="eAccList" value="${esc(r.bank || "")}" placeholder="Bank, wallet or Cash" autocomplete="off">
       <div id="eToWrap" class="${r.kind === "transfer" ? "" : "hidden"}"><label for="eTo">To</label><input id="eTo" list="eAccList" value="${esc(r.to_bank || "")}" placeholder="e.g. OPay Spend & Save or Cash" autocomplete="off"></div>
       <datalist id="eAccList">${[...new Set([...accountNames(), "Cash", ...Object.keys(BANK_STYLE)])].map((b) => `<option value="${esc(b)}">`).join("")}</datalist>
+      <div class="pkrow"><div><label for="eDate">Date</label><input id="eDate" type="date" value="${esc(r.tx_date || todayISO())}" max="${todayISO()}"></div>
+        <div><label for="eTime">Time <span class="opt">optional</span></label><input id="eTime" type="time" value="${esc((r.tx_time || "").slice(0, 5))}"></div></div>
       <label for="eNote">Note</label><input id="eNote" value="${esc(r.note || "")}" placeholder="e.g. Lekki job">`;
     $("txdFoot").innerHTML = `<button class="btn" id="eCancel">Cancel</button><div style="flex:1"></div><button class="btn primary" id="eSave">Save</button>`;
     const refreshCats = () => {
@@ -3698,8 +3740,13 @@ function openTx(id) {
     $("eSave").onclick = () => { const patch = {}; if ($("eCat").value !== r.category) patch.category = $("eCat").value; if ($("eSp").value !== r.space) patch.space = $("eSp").value; if ($("eKind").value !== r.kind) patch.kind = $("eKind").value; if ($("eNote").value.trim() !== (r.note || "")) patch.note = $("eNote").value.trim() || null;
       const acc = $("eAcc").value.replace(/\s+/g, " ").trim(), accK = acc ? bankKey(acc) : null; if ((accK || null) !== (r.bank || null)) patch.bank = accK;
       const kindNow = $("eKind").value, to = $("eTo").value.replace(/\s+/g, " ").trim(), toK = kindNow === "transfer" && to ? bankKey(to) : null; if (toK !== (r.to_bank || null)) patch.to_bank = toK;
-      close(); if (Object.keys(patch).length) updateRow(id, patch); };
-    $("eCat").focus();
+      const dt = $("eDate").value, tm = $("eTime").value;
+      if (!dt) return toast("Pick a date");
+      if (dt > todayISO()) return toast("The date can't be in the future");
+      if (dt !== r.tx_date) patch.tx_date = dt;
+      if ((tm || null) !== ((r.tx_time || "").slice(0, 5) || null)) patch.tx_time = tm || null;
+      close(); if (Object.keys(patch).length) { const moved = patch.tx_date && patch.tx_date.slice(0, 7) !== ym; updateRow(id, patch).then(() => { if (moved && !demo) toast(`Saved. It's now under ${new Date(patch.tx_date + "T12:00:00").toLocaleDateString("en-GB", { month: "long", year: "numeric" })}`); }); } };
+    if (focusDate) { $("eDate").focus(); focusDate = false; } else $("eCat").focus();
   };
   view();
 }
@@ -4006,7 +4053,45 @@ function deepLink() {
   if (t || q.get("add") || q.get("source")) history.replaceState(null, "", location.pathname);
 }
 
+// Settings are shared by every phone, laptop and tab you use. Before saving, read the latest copy and change
+// only what this save changed, so an older tab can't write its old settings over newer ones.
+const sameJ = (a, b) => JSON.stringify(a === undefined ? null : a) === JSON.stringify(b === undefined ? null : b);
+// A list of names (like categories): keep what's saved, add what this save added, drop what it removed
+const isNameList = (a) => Array.isArray(a) && a.every((x) => typeof x === "string");
+function mergeNames(fresh, base, next) {
+  const removed = new Set(base.filter((x) => !next.includes(x))), added = next.filter((x) => !base.includes(x) && !fresh.includes(x));
+  if (sameJ(fresh, base)) return next;   // nothing changed elsewhere: keep this save's order exactly
+  const out = fresh.filter((x) => !removed.has(x)), at = out.indexOf("Other");
+  if (at >= 0) out.splice(at, 0, ...added); else out.push(...added);
+  return out;
+}
+function mergePrefs(fresh, base, next) {
+  const out = { ...(fresh || {}) };
+  for (const k of new Set([...Object.keys(base || {}), ...Object.keys(next || {})])) {
+    if (sameJ(base?.[k], next?.[k])) continue;   // this save didn't touch it: keep the latest
+    const b = base?.[k], n = next?.[k], f = out[k];
+    // maps keyed by side or name (cats, cat_icons, widgets…): merge one level down
+    if (n && typeof n === "object" && !Array.isArray(n) && (!b || (typeof b === "object" && !Array.isArray(b))) && (!f || (typeof f === "object" && !Array.isArray(f)))) {
+      const m = { ...(f || {}) };
+      for (const kk of new Set([...Object.keys(b || {}), ...Object.keys(n)])) {
+        if (sameJ(b?.[kk], n[kk])) continue;
+        if (n[kk] === undefined) delete m[kk];
+        else if (isNameList(n[kk]) && isNameList(b?.[kk]) && isNameList(m[kk])) m[kk] = mergeNames(m[kk], b[kk], n[kk]);
+        else m[kk] = n[kk];
+      }
+      out[k] = m;
+    } else if (n === undefined) delete out[k]; else out[k] = n;
+  }
+  return out;
+}
 async function saveProfile(patch) {
+  if (patch.home_prefs && !demo && sb && profile?.user_id) {
+    const base = profile.home_prefs || {};
+    try {
+      const { data } = await sb.from("profiles").select("home_prefs").eq("user_id", profile.user_id).maybeSingle();
+      if (data) patch = { ...patch, home_prefs: mergePrefs(data.home_prefs || {}, base, patch.home_prefs) };
+    } catch { /* offline: save what we have */ }
+  }
   Object.assign(profile, patch);
   if (demo) return null;
   const { error } = await sb.from("profiles").update({ ...patch, updated_at: new Date().toISOString() }).eq("user_id", profile.user_id);
